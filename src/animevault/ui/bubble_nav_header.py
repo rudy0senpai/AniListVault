@@ -28,9 +28,8 @@ from PySide6.QtWidgets import (
 )
 
 from animevault.ui.visual_effects import RadialGradientLabel
-
 from animevault.ui.liquid_bubble_topbar import DEFAULT_SUMMARY_FIELDS
-
+from animevault.ui.theme import get_theme
 
 def _lerp(a: float, b: float, t: float) -> float:
     return a + (b - a) * t
@@ -44,6 +43,55 @@ def _lerp_color(c1: QColor, c2: QColor, t: float) -> QColor:
         round(_lerp(c1.alpha(), c2.alpha(), t)),
     )
 
+def _palette_color(colors, key, fallback):
+    value = colors.get(key, fallback)
+    return value if isinstance(value, str) and value else fallback
+
+
+def _nav_tab_stylesheet(colors):
+    text = _palette_color(colors, "text", "#f4f6fb")
+    secondary = _palette_color(colors, "secondary", "#b4c0d3")
+    accent = _palette_color(colors, "accent", "#a3eee2")
+    surface = _palette_color(colors, "surface", "#121722")
+
+    return f"""
+        QPushButton#navTab {{
+            color: {secondary};
+            background: transparent;
+            border: 1px solid transparent;
+            padding: 5px 12px;
+        }}
+        QPushButton#navTab:hover {{
+            color: {text};
+            background: rgba(255, 255, 255, 18);
+        }}
+        QPushButton#navTab:checked {{
+            color: {accent};
+            background: {surface};
+            border: 1px solid {accent};
+        }}
+        QPushButton#navTab:focus {{
+            border: 1px solid {accent};
+        }}
+    """
+
+
+def _pill_stylesheet(colors):
+    text = _palette_color(colors, "text", "#f4f6fb")
+    accent = _palette_color(colors, "accent", "#a3eee2")
+    surface = _palette_color(colors, "surface", "#121722")
+
+    return f"""
+        QLabel {{
+            color: {text};
+            background: {surface};
+            border: 1px solid {accent};
+            border-radius: 9px;
+            padding: 3px 8px;
+            font-size: 9pt;
+            font-weight: 700;
+        }}
+    """
 
 class BubbleNavButton(QPushButton):
     """Convex 3D Liquid Glass category bubble with smooth hover, press, and active animations."""
@@ -100,11 +148,23 @@ class BubbleNavButton(QPushButton):
     def _update_shadow(self) -> None:
         glow = max(self._active, self._hover * 0.65)
         self._shadow.setBlurRadius(12 + 12 * glow)
-        self._shadow.setOffset(0, 2 + 2 * self._hover - 1.5 * self._press)
-        if self._active > 0.2:
-            self._shadow.setColor(_lerp_color(QColor(0, 0, 0, 95), QColor(112, 225, 209, 115), self._active))
-        else:
-            self._shadow.setColor(QColor(0, 0, 0, 95))
+        self._shadow.setOffset(
+            0,
+            2 + 2 * self._hover - 1.5 * self._press,
+        )
+
+        accent = QColor(
+            getattr(self, "_colors", {}).get("accent", "#70e1d1")
+        )
+        accent.setAlpha(115)
+
+        self._shadow.setColor(
+            _lerp_color(
+                QColor(0, 0, 0, 95),
+                accent,
+                self._active,
+            )
+        )
 
     def getHoverProgress(self) -> float:
         return self._hover
@@ -256,23 +316,43 @@ class BubbleNavButton(QPushButton):
 
         self.update()
 
-    def set_theme(self, colors: Mapping[str, str], theme_id: str | None = None) -> None:
-        """Apply a theme palette to this bubble button.
-
-        Updates the shadow colour to match the selected palette.
-        """
+    def set_theme(
+        self,
+        colors: Mapping[str, str],
+        theme_id: str | None = None,
+    ) -> None:
         self._theme_id = theme_id
-        theme = get_theme()
-        if self._active > 0.2:
-            glow = QColor(112, 225, 209, 115)
-            self._shadow.setColor(_lerp_color(QColor(0, 0, 0, 95), glow, self._active))
-        else:
-            self._shadow.setColor(QColor(0, 0, 0, 95))
-        self._update_shadow_colours()
+
+        secondary = QColor(
+            colors.get("secondary", "#c7b6ff")
+        )
+        secondary.setAlpha(125)
+
+        self._shadow.setColor(
+            _lerp_color(
+                QColor(0, 0, 0, 100),
+                secondary,
+                self._hover,
+            )
+        )
         self.update()
 
-        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.text())
+        # Crisp text
+        text_color = _lerp_color(
+            QColor(186, 198, 224, 235),
+            QColor(245, 249, 255, 255),
+            max(a, h * 0.75),
+        )
 
+    def set_theme(
+        self,
+        colors: Mapping[str, str],
+        theme_id: str | None = None,
+    ) -> None:
+        self._theme_id = theme_id
+        self._colors = dict(colors)
+        self._update_shadow()
+        self.update()
 
 class BubbleSettingsButton(QPushButton):
     """Circular 3D Liquid Glass settings gear bubble with smooth rotation on hover."""
@@ -426,22 +506,32 @@ class BubbleSettingsButton(QPushButton):
                 path.lineTo(pt)
         path.closeSubpath()
         painter.drawPath(path)
- 
-
-    def set_theme(self, colors: Mapping[str, str], theme_id: str | None = None) -> None:
-        """Apply a theme palette to this settings button.
-
-        Updates the shadow colour to match the selected palette.
-        """
-        self._theme_id = theme_id
-        theme = get_theme()
-        self._update_shadow_colours()
-        self.update()
-
-        self.update()
-
         painter.drawEllipse(QPointF(0, 0), 2.5, 2.5)
         painter.restore()
+
+    def set_theme(
+        self,
+        colors: Mapping[str, str],
+        theme_id: str | None = None,
+    ) -> None:
+        """Apply the selected theme to the settings button."""
+
+        self._theme_id = theme_id
+
+        secondary = QColor(
+            colors.get("secondary", "#c7b6ff")
+        )
+        secondary.setAlpha(125)
+
+        self._shadow.setColor(
+            _lerp_color(
+                QColor(0, 0, 0, 100),
+                secondary,
+                self._hover,
+            )
+        )
+
+        self.update()
 
 
 def QBrush_from(grad: QLinearGradient):
@@ -584,45 +674,49 @@ class BubbleNavHeader(QWidget):
         caustic.setColorAt(1.0, QColor(0, 0, 0, 0))
         painter.setBrush(caustic)
         painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), radius - 1, radius - 1)
-        self.update()
+        if self._mouse_pos is not None and self.underMouse():
+            spot = QRadialGradient(self._mouse_pos, 150.0)
+            spot.setColorAt(0.0, QColor(255, 255, 255, 34))
+            spot.setColorAt(0.55, QColor(112, 225, 209, 14))
+            spot.setColorAt(1.0, QColor(255, 255, 255, 0))
 
-    def set_theme(self, colors: Mapping[str, str], theme_id: str | None = None) -> None:
-        """Apply a theme palette to this header and all its child widgets.
+            painter.setBrush(spot)
+            painter.drawRoundedRect(
+                rect.adjusted(1, 1, -1, -1),
+                radius - 1,
+                radius - 1,
+            )
 
-        The header retains the supplied palette and propagates it down to
-        every child custom widget so they repaint with the new colours
-        immediately, without restarting the application.
-
-        Args:
-            colors: A mapping of palette fields -- bg, surface, accent,
-                secondary, text -- plus optional derived variants.  All
-                values are strings with # hex prefixes.
-            theme_id: Optional identifier for the theme (e.g. Tokyo Night).
-                Stored on the header for debugging and future use.
-        """
+    def set_theme(
+        self,
+        colors: Mapping[str, str],
+        theme_id: str | None = None,
+    ) -> None:
         self._theme_id = theme_id
         self._colors = dict(colors)
-        self._current_surface = colors.get("surface", self._colors.get("bg", "#0a0c10"))
+
+        self._current_surface = colors.get(
+            "surface",
+            colors.get("bg", "#0a0c10"),
+        )
         self._current_accent = colors.get("accent", "#a3eee2")
         self._current_text = colors.get("text", "#f4f6fb")
 
-        # Apply stylesheets to child widgets so they recolor immediately.
         for btn in self.nav_buttons.values():
             btn.setStyleSheet(_nav_tab_stylesheet(colors))
-            btn._update_shadow_colours()
-            btn.update()
+            btn.set_theme(colors, theme_id)
+
         if self.settings_button is not None:
             self.settings_button.setStyleSheet(
                 "QPushButton { background: transparent; border: 0; padding: 0; }"
             )
-            self.settings_button._update_shadow_colours()
-            self.settings_button.update()
+            self.settings_button.set_theme(colors, theme_id)
+
         for pill in self._header_summary_pills.values():
             pill.setStyleSheet(_pill_stylesheet(colors))
             pill.update()
+
         self.update()
-
-
 
         # Cursor-following ambient specular highlight
         if self._mouse_pos is not None and self.underMouse():

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add set_theme to BubbleNavHeader, BubbleNavButton, BubbleSettingsButton."""
+"""Add set_theme to BubbleNavHeader, BubbleNavButton, """
 
 target = 'src/animevault/ui/bubble_nav_header.py'
 
