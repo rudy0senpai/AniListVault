@@ -1,79 +1,51 @@
-"""Central design tokens + appearance preferences (single design system).
-
-THIS MODULE REPLACES THE FORMER 26-THEME REGISTRY.  There is exactly one
-design system; it is not selectable and not theme-dependent.  The application
-keeps user preferences (Reduce Effects, 3D Liquid Glass) that are stored in
-QSettings, but there is no palette-switching UI and no per-theme stylesheet.
-
-Consumers import tokens as::
-
-    from animevault.ui.theme import (BG_DEEP, BG_PANEL, ACCENT, TEXT_PRIMARY, ...)
-    import animevault.ui.theme as theme_tokens
-
-Tokens are fixed constants (never swapped at runtime) and single-sourced.
-"""
+"""Central design tokens + appearance preferences (single design system)."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, QSettings, Signal
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QColor, QBrush, QLinearGradient, QRadialGradient
+from PySide6.QtWidgets import QApplication, QWidget
 
-# ── ───────────────────────────── design tokens ───────────────────────────
-
-# Backgrounds & surfaces
-BG_DEEP = "#0a0c10"            # graphite base keeps poster artwork vivid
-BG_SURFACE = "#121722"         # lifted card and panel surface
-BG_PANEL = BG_SURFACE          # primary panel surface (alias of BG_SURFACE)
-BG_SURFACE_HI = "#1a2230"      # raised/recessed highlight
-BG_INPUT = "#0e121a"           # inset field surface
-BG_SCROLL = "#0d1119"          # scrollable content background
+BG_DEEP = "#0a0c10"
+BG_SURFACE = "#121722"
+BG_PANEL = BG_SURFACE
+BG_SURFACE_HI = "#1a2230"
+BG_INPUT = "#0e121a"
+BG_SCROLL = "#0d1119"
 GLASS_SURFACE = "rgba(18, 23, 34, 232)"
 GLASS_SURFACE_HOVER = "rgba(27, 34, 47, 242)"
 
-# Borders (clear enough to separate glass layers without hard contrast)
-BORDER = "#303b4c"             # default border
-BORDER_HOVER = "#4b5870"       # hover highlight
-BORDER_GLASS = "#48566a"       # glass panel edge
+BORDER = "#303b4c"
+BORDER_HOVER = "#4b5870"
+BORDER_GLASS = "#48566a"
 
-# Accent (pastel cyan/teal primary; violet secondary)
-ACCENT = "#a3eee2"             # primary pastel mint/cyan
-ACCENT_DIM = "#78d8cb"         # subdued mint for secondary use
-ACCENT_DEEP = "#4db7ae"        # deeper mint for emphasis
-ACCENT_VIOLET = "#c7b6ff"      # secondary pastel violet
-ACCENT_VIOLET_DIM = "#a690f2"  # deeper violet
-ACCENT_SKY = "#b9e4ff"         # cool supporting accent
-ACCENT_PINK = "#f3bfdc"        # warm supporting accent
-ACCENT_AMBER = "#ffe3a3"       # warm KPI accent
-GRADIENT_CENTRE = "#f5f2ff"    # radial text highlight
-GRADIENT_EDGE = "#8f73d8"        # deeper violet for a visible radial falloff
+ACCENT = "#a3eee2"
+ACCENT_DIM = "#78d8cb"
+ACCENT_DEEP = "#4db7ae"
+ACCENT_VIOLET = "#c7b6ff"
+ACCENT_VIOLET_DIM = "#a690f2"
+ACCENT_SKY = "#b9e4ff"
+ACCENT_PINK = "#f3bfdc"
+ACCENT_AMBER = "#ffe3a3"
+GRADIENT_CENTRE = "#f5f2ff"
+GRADIENT_EDGE = "#8f73d8"
 
-# Text
-TEXT_PRIMARY = "#f4f6fb"       # bright neutral text
-TEXT_SECONDARY = "#b4c0d3"     # readable muted blue-grey
-TEXT_MUTED = "#8a98ad"         # secondary muted text
-TEXT_ON_ACCENT = "#10202a"     # deep graphite on pastel controls
+TEXT_PRIMARY = "#f4f6fb"
+TEXT_SECONDARY = "#b4c0d3"
+TEXT_MUTED = "#8a98ad"
+TEXT_ON_ACCENT = "#10202a"
 
-# Semantic (pastel, with distinct dark surfaces)
 DANGER = "#ff9ca8"
 SUCCESS = "#a7e7b6"
 WARNING = "#f6db95"
 
-# ── Tier badge colours (fixed design tokens; not theme-selectable) ───
 TIER_COLORS: dict[str, str] = {
-    "SSS": "#ffd98a",
-    "SS": "#ffbd8f",
-    "S": "#f7e7a5",
-    "A": "#aee7bd",
-    "B": "#9ee8ef",
-    "C": "#a6ccff",
-    "D": "#c9b5ff",
-    "E": "#b6c0cc",
-    "F": "#8d99ab",
+    "SSS": "#ffd98a", "SS": "#ffbd8f", "S": "#f7e7a5",
+    "A": "#aee7bd", "B": "#9ee8ef", "C": "#a6ccff",
+    "D": "#c9b5ff", "E": "#b6c0cc", "F": "#8d99ab",
 }
 
-# ── Status badge colours (fixed design tokens; not theme-selectable) ──
 STATUS_COLORS: dict[str, tuple[str, str]] = {
-    # status → (background, foreground)
     "watching": ("#163e4b", "#a5e9f5"),
     "completed": ("#1b3e2c", "#afe9c1"),
     "plan_to_watch": ("#1c3455", "#b5d5ff"),
@@ -81,96 +53,193 @@ STATUS_COLORS: dict[str, tuple[str, str]] = {
     "dropped": ("#4b272d", "#ffbbc2"),
 }
 
-
-
 def application_stylesheet() -> str:
-    """Return the single dark-glass stylesheet used by the desktop window."""
-    return f"""
-    QWidget {{
-        color: {TEXT_PRIMARY};
-        font-size: 10pt;
-    }}
-    QMainWindow, QDialog {{ background-color: {BG_DEEP}; }}
-    QWidget#centralWidget, QWidget#libraryPage, QStackedWidget#mainStack,
-    QScrollArea#cardGrid, QScrollArea#overviewScroll, QWidget#gridHost,
-    QWidget#qt_scrollarea_viewport {{ background: transparent; border: none; }}
-    #headerBar, #toolBar, #searchRow {{
-        background-color: {GLASS_SURFACE};
-        border-bottom: 1px solid rgba(72, 86, 106, 170);
-    }}
-    QLabel#appIcon {{ color: {ACCENT_VIOLET}; font-size: 23px; font-weight: 700; }}
-    QLabel#appTitle {{ font-size: 22px; font-weight: bold; }}
-    QLabel#panelTitle, QLabel#settingsTitle {{ color: {TEXT_PRIMARY}; font-size: 16px; font-weight: 700; }}
-    QPushButton {{
-        color: {TEXT_PRIMARY};
-        background-color: rgba(27, 34, 47, 224);
-        border: 1px solid {BORDER};
-        border-radius: 9px;
-        padding: 5px 10px;
-    }}
-    QPushButton:hover {{ background-color: rgba(47, 58, 77, 238); border-color: {BORDER_HOVER}; }}
-    QPushButton:pressed {{ background-color: {BG_SURFACE_HI}; border-color: {ACCENT_DIM}; }}
-    QPushButton:disabled {{ color: {TEXT_MUTED}; background-color: rgba(20, 24, 32, 180); }}
-    QPushButton:focus, QLineEdit:focus, QComboBox:focus {{ border: 2px solid {ACCENT_VIOLET}; }}
-    QPushButton#navTab {{ background: transparent; border-color: transparent; color: {TEXT_SECONDARY}; padding: 5px 12px; }}
-    QPushButton#navTab:hover {{ background: rgba(255, 255, 255, 14); color: {TEXT_PRIMARY}; }}
-    QPushButton#navTab:checked {{
-        color: {ACCENT}; background: rgba(163, 238, 226, 24);
-        border: 1px solid rgba(163, 238, 226, 90);
-    }}
-    QPushButton#primaryButton {{
-        color: {TEXT_ON_ACCENT}; background-color: {ACCENT};
-        border: 1px solid {ACCENT_DIM}; font-weight: 700;
-    }}
-    QPushButton#primaryButton:hover {{ background-color: #baf5ec; border-color: #c7fff5; }}
-    QPushButton#primaryButton:pressed {{ background-color: {ACCENT_DEEP}; color: #07171b; }}
-    QPushButton#dangerButton {{ color: #2a1117; background-color: {DANGER}; border-color: #ffc2ca; font-weight: 700; }}
-    QPushButton#settingsButton {{ border-radius: 20px; padding: 0; }}
-    QLineEdit, QComboBox {{
-        color: {TEXT_PRIMARY}; background-color: {BG_INPUT};
-        border: 1px solid {BORDER}; border-radius: 9px; padding: 6px 10px; min-height: 26px;
-        selection-background-color: {ACCENT_DEEP}; selection-color: #07171b;
-    }}
-    QComboBox::drop-down {{ border: 0; width: 24px; }}
-    QComboBox QAbstractItemView {{
-        color: {TEXT_PRIMARY}; background-color: {BG_SURFACE};
-        border: 1px solid {BORDER_GLASS}; selection-background-color: rgba(163, 238, 226, 36);
-        selection-color: {ACCENT}; outline: 0;
-    }}
-    QMenu {{ color: {TEXT_PRIMARY}; background-color: {BG_SURFACE}; border: 1px solid {BORDER_GLASS}; padding: 5px; }}
-    QMenu::item {{ padding: 6px 22px; border-radius: 5px; }}
-    QMenu::item:selected {{ color: {TEXT_PRIMARY}; background-color: rgba(163, 238, 226, 30); }}
-    QScrollBar:vertical {{ background: transparent; width: 9px; margin: 2px; }}
-    QScrollBar::handle:vertical {{ background: {BORDER_HOVER}; border-radius: 4px; min-height: 26px; }}
-    QScrollBar::handle:vertical:hover {{ background: {ACCENT_DIM}; }}
-    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-    QProgressBar {{ background-color: {BG_INPUT}; border: 0; border-radius: 3px; }}
-    QProgressBar::chunk {{ background-color: {ACCENT_DIM}; border-radius: 3px; }}
-    QToolTip {{ color: {TEXT_PRIMARY}; background-color: {BG_SURFACE}; border: 1px solid {BORDER_GLASS}; padding: 5px 8px; }}
+    """Return the single dark-glass stylesheet used by the desktop window.
+
+    The stylesheet is built from the current design tokens and is intended
+    to be applied to the whole application via QApplication.setStyleSheet.
     """
+    return (
+        "QWidget {\n"
+        f"    color: {TEXT_PRIMARY};\n"
+        "    font-size: 10pt;\n"
+        "}\n"
+        "QMainWindow, QDialog { background-color: " + BG_DEEP + "; }\n"
+        "QWidget#centralWidget, QWidget#libraryPage, QStackedWidget#mainStack,\n"
+        "QScrollArea#cardGrid, QScrollArea#overviewScroll, QWidget#gridHost,\n"
+        "QWidget#qt_scrollarea_viewport { background: transparent; border: none; }\n"
+        "#headerBar, #toolBar, #searchRow {\n"
+        "    background-color: " + GLASS_SURFACE + ";\n"
+        "    border-bottom: 1px solid rgba(72, 86, 106, 170);\n"
+        "}\n"
+        "QLabel#appIcon { color: " + ACCENT_VIOLET + "; font-size: 23px; font-weight: 700; }\n"
+        "QLabel#appTitle { font-size: 22px; font-weight: bold; }\n"
+        "QLabel#panelTitle, QLabel#settingsTitle { color: " + TEXT_PRIMARY + "; font-size: 16px; font-weight: 700; }\n"
+        "QPushButton {\n"
+        "    color: " + TEXT_PRIMARY + ";\n"
+        "    background-color: rgba(27, 34, 47, 224);\n"
+        "    border: 1px solid " + BORDER + ";\n"
+        "    border-radius: 9px;\n"
+        "    padding: 5px 10px;\n"
+        "}\n"
+        "QPushButton:hover { background-color: rgba(47, 58, 77, 238); border-color: " + BORDER_HOVER + "; }\n"
+        "QPushButton:pressed { background-color: " + BG_SURFACE_HI + "; border-color: " + ACCENT_DIM + "; }\n"
+        "QPushButton:disabled { color: " + TEXT_MUTED + "; background-color: rgba(20, 24, 32, 180); }\n"
+        "QPushButton:focus, QLineEdit:focus, QComboBox:focus { border: 2px solid " + ACCENT_VIOLET + "; }\n"
+        "QPushButton#navTab { background: transparent; border-color: transparent; color: " + TEXT_SECONDARY + "; padding: 5px 12px; }\n"
+        "QPushButton#navTab:hover { background: rgba(255, 255, 255, 14); color: " + TEXT_PRIMARY + "; }\n"
+        "QPushButton#navTab:checked {\n"
+        "    color: " + ACCENT + "; background: rgba(163, 238, 226, 24);\n"
+        "    border: 1px solid rgba(163, 238, 226, 90);\n"
+        "}\n"
+        "QPushButton#primaryButton {\n"
+        "    color: " + TEXT_ON_ACCENT + "; background-color: " + ACCENT + ";\n"
+        "    border: 1px solid " + ACCENT_DIM + "; font-weight: 700;\n"
+        "}\n"
+        "QPushButton#primaryButton:hover { background-color: #baf5ec; border-color: #c7fff5; }\n"
+    )
+
+class Theme(QObject):
+    changed = Signal()
+    def __init__(self) -> None:
+        super().__init__()
+        self.background = QColor(BG_DEEP)
+        self.surface = QColor(BG_SURFACE)
+        self.surface_elevated = QColor(BG_SURFACE_HI)
+        self.surface_glass = QColor(GLASS_SURFACE)
+        self.surface_highlight = QColor(BG_SURFACE_HI)
+        self.text_primary = QColor(TEXT_PRIMARY)
+        self.text_secondary = QColor(TEXT_SECONDARY)
+        self.text_muted = QColor(TEXT_MUTED)
+        self.text_on_accent = QColor(TEXT_ON_ACCENT)
+        self.accent = QColor(ACCENT)
+        self.accent_secondary = QColor(ACCENT_VIOLET)
+        self.accent_glow = QColor(ACCENT_DEEP)
+        self.border = QColor(BORDER)
+        self.border_highlight = QColor(BORDER_HOVER)
+        self.border_glass = QColor(BORDER_GLASS)
+        self.success = QColor(SUCCESS)
+        self.warning = QColor(WARNING)
+        self.error = QColor(DANGER)
+        self.shadow = QColor(0, 0, 0, 95)
+        self._surface_red = BG_SURFACE[1:3]
+        self._surface_green = BG_SURFACE[3:5]
+        self._surface_blue = BG_SURFACE[5:7]
+        self._accent_red = ACCENT[1:3]
+        self._accent_green = ACCENT[3:5]
+        self._accent_blue = ACCENT[5:7]
+        self._accent_pink = ACCENT_PINK
+        self._on_theme_initialised()
+    def _on_theme_initialised(self) -> None:
+        self.changed.emit()
+    @property
+    def surface_red(self) -> int:
+        return int(self._surface_red, 16)
+    @property
+    def surface_green(self) -> int:
+        return int(self._surface_green, 16)
+    @property
+    def surface_blue(self) -> int:
+        return int(self._surface_blue, 16)
+    @property
+    def accent_red(self) -> int:
+        return int(self._accent_red, 16)
+    @property
+    def accent_green(self) -> int:
+        return int(self._accent_green, 16)
+    @property
+    def accent_blue(self) -> int:
+        return int(self._accent_blue, 16)
+    @property
+    def accent_pink(self) -> QColor:
+        return QColor(self._accent_pink.lstrip("#"), 16)
+    def _blend(self, c1: QColor, c2: QColor, t: float) -> QColor:
+        return QColor(round(_lerp(c1.red(), c2.red(), t)), round(_lerp(c1.green(), c2.green(), t)), round(_lerp(c1.blue(), c2.blue(), t)), round(_lerp(c1.alpha(), c2.alpha(), t)))
+    def gradient_body(self, top, bottom, blend: float = 0.0) -> QLinearGradient:
+        top_c = self._blend(QColor(255, 255, 255, 34 + int(22 * blend)), QColor(150, 245, 232, 135), blend)
+        mid_c = self._blend(QColor(30, 40, 72, 145 + int(35 * blend)), QColor(68, 128, 152, 185), blend)
+        bot_c = self._blend(QColor(15, 21, 40, 185), QColor(56, 52, 118, 210), blend)
+        grad = QLinearGradient(QPointF(0, 0), QPointF(0, 1))
+        grad.setColorAt(0.0, top_c)
+        grad.setColorAt(0.24, self._blend(QColor(255, 255, 255, 18 + int(18 * blend)), QColor(167, 139, 250, 85), blend))
+        grad.setColorAt(0.58, mid_c)
+        grad.setColorAt(1.0, bot_c)
+        return grad
+    def refresh(self) -> None:
+        self.background = QColor(BG_DEEP)
+        self.surface = QColor(BG_SURFACE)
+        self.surface_elevated = QColor(BG_SURFACE_HI)
+        self.surface_glass = QColor(GLASS_SURFACE)
+        self.surface_highlight = QColor(BG_SURFACE_HI)
+        self.text_primary = QColor(TEXT_PRIMARY)
+        self.text_secondary = QColor(TEXT_SECONDARY)
+        self.text_muted = QColor(TEXT_MUTED)
+        self.text_on_accent = QColor(TEXT_ON_ACCENT)
+        self.accent = QColor(ACCENT)
+        self.accent_secondary = QColor(ACCENT_VIOLET)
+        self.accent_glow = QColor(ACCENT_DEEP)
+        self.border = QColor(BORDER)
+        self.border_highlight = QColor(BORDER_HOVER)
+        self.border_glass = QColor(BORDER_GLASS)
+        self.success = QColor(SUCCESS)
+        self.warning = QColor(WARNING)
+        self.error = QColor(DANGER)
+        self.shadow = QColor(0, 0, 0, 95)
+        self.changed.emit()
 
 
-def application_stylesheet_for_preferences(colors: dict[str, str] | None = None) -> str:
-    """Apply the selected appearance palette to all native Qt widgets."""
-    qss = application_stylesheet()
-    if not colors:
-        return qss
-    substitutions = {
-        BG_DEEP: colors.get("bg", BG_DEEP),
-        BG_SURFACE: colors.get("surface", BG_SURFACE),
-        BG_SURFACE_HI: colors.get("surface", BG_SURFACE_HI),
-        BG_INPUT: colors.get("surface", BG_INPUT),
-        ACCENT: colors.get("accent", ACCENT),
-        ACCENT_DIM: colors.get("accent", ACCENT_DIM),
-        ACCENT_DEEP: colors.get("accent", ACCENT_DEEP),
-        ACCENT_VIOLET: colors.get("secondary", ACCENT_VIOLET),
-        ACCENT_VIOLET_DIM: colors.get("secondary", ACCENT_VIOLET_DIM),
-        TEXT_PRIMARY: colors.get("text", TEXT_PRIMARY),
-    }
-    for old, new in substitutions.items():
-        qss = qss.replace(old, new)
-    return qss
+def apply_theme(theme_id: str, palette: dict[str, str]) -> Theme:
+    """Apply a named theme from a palette dictionary.
 
+    This is the single entry point for theme switching.  It updates the
+    global Theme instance with the palette values, then emits the
+    :attr:`changed` signal so every subscribed custom widget refreshes
+    its cached colors and repaints.
+    """
+    t = get_theme()
+    t.background = QColor(palette.get("bg", BG_DEEP))
+    t.surface = QColor(palette.get("surface", BG_SURFACE))
+    t.surface_elevated = QColor(palette.get("surface_hi", BG_SURFACE_HI))
+    t.surface_glass = QColor(palette.get("glass", GLASS_SURFACE))
+    t.surface_highlight = QColor(palette.get("surface_hi", BG_SURFACE_HI))
+    t.text_primary = QColor(palette.get("text", TEXT_PRIMARY))
+    t.text_secondary = QColor(palette.get("secondary", TEXT_SECONDARY))
+    t.text_muted = QColor(palette.get("muted", TEXT_MUTED))
+    t.text_on_accent = QColor(palette.get("text_on_accent", TEXT_ON_ACCENT))
+    t.accent = QColor(palette.get("accent", ACCENT))
+    t.accent_secondary = QColor(palette.get("secondary", ACCENT_VIOLET))
+    t.accent_glow = QColor(palette.get("accent_deep", ACCENT_DEEP))
+    t.border = QColor(palette.get("border", BORDER))
+    t.border_highlight = QColor(palette.get("border_hover", BORDER_HOVER))
+    t.border_glass = QColor(palette.get("border_glass", BORDER_GLASS))
+    t.success = QColor(SUCCESS)
+    t.warning = QColor(WARNING)
+    t.error = QColor(DANGER)
+    t.shadow = QColor(0, 0, 0, 95)
+    t.changed.emit()
+    return t
+
+_theme_instance = Theme()
+
+def get_theme() -> Theme:
+    return _theme_instance
+
+def set_theme(*, theme_id=None, background=None, surface=None, text_primary=None, accent=None, border=None) -> Theme:
+    theme = get_theme()
+    if background is not None:
+        theme.background = QColor(background)
+    if surface is not None:
+        theme.surface = QColor(surface)
+    if text_primary is not None:
+        theme.text_primary = QColor(text_primary)
+    if accent is not None:
+        theme.accent = QColor(accent)
+    if border is not None:
+        theme.border = QColor(border)
+    theme.changed.emit()
+    return theme
+
+from animevault.ui.theme import *  # noqa: F401,F403
 
 def tier_color(tier: str | None) -> str:
     """Return the fixed colour for a content tier."""
@@ -208,28 +277,56 @@ def status_badge_style(status: str) -> str:
 # Retained from the old manager.  These are user preferences, NOT themes:
 # they survive theme retirement and keep Reduce Effects + Liquid Glass working.
 
-
 def _settings(app: QObject | None) -> QSettings:
     if app is None:
         app = QApplication.instance()
     return QSettings("AnimeVault", "AnimeVault")
 
-
 def reduce_effects(app: QObject | None = None) -> bool:
-    """Read the Reduce Effects preference (user setting, not a theme)."""
-    return bool(_settings(app).value("appearance/reduce_effects", False, type=bool))
-
+    s = _settings(app)
+    return s.value("appear/reduceEffects", False, type=bool)
 
 def set_reduce_effects(value: bool, app: QObject | None = None) -> None:
-    _settings(app).setValue("appearance/reduce_effects", bool(value))
-    _settings(app).sync()
-
+    s = _settings(app)
+    s.setValue("appear/reduceEffects", value)
 
 def liquid_glass(app: QObject | None = None) -> bool:
-    """Read the 3D Liquid Glass preference (user setting, not a theme)."""
-    return bool(_settings(app).value("appearance/liquid_glass", False, type=bool))
-
+    s = _settings(app)
+    return s.value("appear/liquidGlass", True, type=bool)
 
 def set_liquid_glass(value: bool, app: QObject | None = None) -> None:
-    _settings(app).setValue("appearance/liquid_glass", bool(value))
-    _settings(app).sync()
+    s = _settings(app)
+    s.setValue("appear/liquidGlass", value)
+
+def application_stylesheet_for_preferences(colors: dict[str, str] | None = None) -> str:
+    """Apply the selected appearance palette to all native Qt widgets.
+
+    The stylesheet is built from the current design tokens, then the
+    supplied *colors* dictionary is substituted into the placeholders
+    (e.g. ``{BG_DEEP}``, ``{ACCENT}``) so that the palette can be
+    changed at runtime without regenerating the stylesheet from scratch.
+    """
+    qss = application_stylesheet()
+    if not colors:
+        return qss
+    substitutions = {
+        BG_DEEP: colors.get("bg", BG_DEEP),
+        BG_SURFACE: colors.get("surface", BG_SURFACE),
+        BG_SURFACE_HI: colors.get("surface", BG_SURFACE_HI),
+        BG_INPUT: colors.get("surface", BG_INPUT),
+        ACCENT: colors.get("accent", ACCENT),
+        ACCENT_DIM: colors.get("accent", ACCENT_DIM),
+        ACCENT_DEEP: colors.get("accent", ACCENT_DEEP),
+        ACCENT_VIOLET: colors.get("secondary", ACCENT_VIOLET),
+        ACCENT_VIOLET_DIM: colors.get("secondary", ACCENT_VIOLET_DIM),
+        TEXT_PRIMARY: colors.get("text", TEXT_PRIMARY),
+    }
+    for old, new in substitutions.items():
+        qss = qss.replace(old, new)
+    # Ensure clear focus states are preserved with the current palette.
+    qss = qss.replace(
+        "QWidget:focus { outline: none; }",
+        "QPushButton:focus, QLineEdit:focus, QTextEdit:focus { outline: 2px solid " + ACCENT + "; outline-offset: 1px; }",
+    )
+    return qss
+__all__ = ['get_theme', 'apply_theme', 'theme', 'Theme', 'application_stylesheet', 'application_stylesheet_for_preferences', 'liquid_glass', 'set_liquid_glass']

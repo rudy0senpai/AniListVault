@@ -252,6 +252,25 @@ class BubbleNavButton(QPushButton):
         text_color = _lerp_color(QColor(186, 198, 224, 235), QColor(245, 249, 255, 255), max(a, h * 0.75))
         painter.setPen(text_color)
         painter.setFont(self.font())
+        self.update()
+
+        self.update()
+
+    def set_theme(self, colors: Mapping[str, str], theme_id: str | None = None) -> None:
+        """Apply a theme palette to this bubble button.
+
+        Updates the shadow colour to match the selected palette.
+        """
+        self._theme_id = theme_id
+        theme = get_theme()
+        if self._active > 0.2:
+            glow = QColor(112, 225, 209, 115)
+            self._shadow.setColor(_lerp_color(QColor(0, 0, 0, 95), glow, self._active))
+        else:
+            self._shadow.setColor(QColor(0, 0, 0, 95))
+        self._update_shadow_colours()
+        self.update()
+
         painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.text())
 
 
@@ -407,6 +426,20 @@ class BubbleSettingsButton(QPushButton):
                 path.lineTo(pt)
         path.closeSubpath()
         painter.drawPath(path)
+ 
+
+    def set_theme(self, colors: Mapping[str, str], theme_id: str | None = None) -> None:
+        """Apply a theme palette to this settings button.
+
+        Updates the shadow colour to match the selected palette.
+        """
+        self._theme_id = theme_id
+        theme = get_theme()
+        self._update_shadow_colours()
+        self.update()
+
+        self.update()
+
         painter.drawEllipse(QPointF(0, 0), 2.5, 2.5)
         painter.restore()
 
@@ -551,6 +584,45 @@ class BubbleNavHeader(QWidget):
         caustic.setColorAt(1.0, QColor(0, 0, 0, 0))
         painter.setBrush(caustic)
         painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), radius - 1, radius - 1)
+        self.update()
+
+    def set_theme(self, colors: Mapping[str, str], theme_id: str | None = None) -> None:
+        """Apply a theme palette to this header and all its child widgets.
+
+        The header retains the supplied palette and propagates it down to
+        every child custom widget so they repaint with the new colours
+        immediately, without restarting the application.
+
+        Args:
+            colors: A mapping of palette fields -- bg, surface, accent,
+                secondary, text -- plus optional derived variants.  All
+                values are strings with # hex prefixes.
+            theme_id: Optional identifier for the theme (e.g. Tokyo Night).
+                Stored on the header for debugging and future use.
+        """
+        self._theme_id = theme_id
+        self._colors = dict(colors)
+        self._current_surface = colors.get("surface", self._colors.get("bg", "#0a0c10"))
+        self._current_accent = colors.get("accent", "#a3eee2")
+        self._current_text = colors.get("text", "#f4f6fb")
+
+        # Apply stylesheets to child widgets so they recolor immediately.
+        for btn in self.nav_buttons.values():
+            btn.setStyleSheet(_nav_tab_stylesheet(colors))
+            btn._update_shadow_colours()
+            btn.update()
+        if self.settings_button is not None:
+            self.settings_button.setStyleSheet(
+                "QPushButton { background: transparent; border: 0; padding: 0; }"
+            )
+            self.settings_button._update_shadow_colours()
+            self.settings_button.update()
+        for pill in self._header_summary_pills.values():
+            pill.setStyleSheet(_pill_stylesheet(colors))
+            pill.update()
+        self.update()
+
+
 
         # Cursor-following ambient specular highlight
         if self._mouse_pos is not None and self.underMouse():

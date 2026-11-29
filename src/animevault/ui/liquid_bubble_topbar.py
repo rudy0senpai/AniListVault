@@ -18,8 +18,9 @@ from __future__ import annotations
 
 from typing import Iterable, Mapping, Sequence
 
-from PySide6.QtCore import Qt, Signal, QSize, Property, QPropertyAnimation, QEasingCurve
+from animevault.ui.theme import get_theme, apply_theme, Theme
 from PySide6.QtGui import QAction, QColor, QFont, QPainter, QLinearGradient, QBrush, QPen, QRadialGradient, QPainterPath
+from PySide6.QtCore import Qt, Signal, QSize, Property, QPropertyAnimation, QEasingCurve
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -102,6 +103,24 @@ class BubbleButton(QToolButton):
         self.setGraphicsEffect(shadow)
         self._shadow = shadow
         self.setMinimumWidth(max(72, self.fontMetrics().horizontalAdvance(text) + 34))
+
+        # Subscribe to theme changes so the button recolours immediately.
+        self._theme = get_theme()
+        self._theme.changed.connect(self._on_theme_changed)
+
+    def __del__(self) -> None:
+        try:
+            self._theme.changed.disconnect(self._on_theme_changed)
+        except Exception:
+            pass
+
+    def _on_theme_changed(self) -> None:
+        self._update_shadow_colours()
+        self.update()
+
+    def _update_shadow_colours(self) -> None:
+        theme = get_theme()
+        self._shadow.setColor(_lerp_color(QColor(0, 0, 0, 105), theme.accent_secondary, self._hover))
 
     def getHoverProgress(self): return self._hover
     def setHoverProgress(self, value):
@@ -211,11 +230,13 @@ class BubbleButton(QToolButton):
 class SummaryPill(QFrame):
     """Small KPI pill matching the compact summary strip in the reference."""
 
-    def __init__(self, label: str, value: int | str = 0, parent: QWidget | None = None):
+    def __init__(self, label: str, value: int | str = 0, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("BubbleSummaryPill")
         self.setMinimumWidth(142)
         self.setMinimumHeight(39)
+        self._theme = get_theme()
+        self._theme.changed.connect(self._on_theme_changed)
         row = QHBoxLayout(self)
         row.setContentsMargins(12, 5, 12, 5)
         row.setSpacing(8)
@@ -228,6 +249,15 @@ class SummaryPill(QFrame):
         row.addWidget(self.value_label)
         row.addStretch(1)
         row.addWidget(self.caption_label)
+
+    def _on_theme_changed(self) -> None:
+        self.update()
+
+    def __del__(self) -> None:
+        try:
+            self._theme.changed.disconnect(self._on_theme_changed)
+        except Exception:
+            pass
 
     def set_value(self, value: int | str) -> None:
         self.value_label.setText(str(value))
@@ -278,6 +308,10 @@ class LiquidBubbleTopBar(QFrame):
         self._current_category = initial_category
         self._delete_button: BubbleButton | None = None
         self._retry_button: BubbleButton | None = None
+
+        # Subscribe to theme changes so the top bar recolours immediately.
+        self._theme = get_theme()
+        self._theme.changed.connect(self._on_theme_changed)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 8, 14, 9)
@@ -538,7 +572,6 @@ class LiquidBubbleTopBar(QFrame):
         self._search_field.setPlaceholderText(f"Search {label}…")
         if emit and changed:
             self.category_changed.emit(category)
-
     def category(self) -> str:
         return self._current_category
 
@@ -547,6 +580,9 @@ class LiquidBubbleTopBar(QFrame):
             pill = self._summary_pills.get(key)
             if pill is not None:
                 pill.set_value(value)
+
+    def _on_theme_changed(self) -> None:
+        self.update()
 
     def set_delete_enabled(self, enabled: bool) -> None:
         if self._delete_button is not None:
@@ -685,5 +721,20 @@ def _topbar_qss() -> str:
     QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
     """
 
+
+def _lerp(a: float, b: float, t: float) -> float:
+    return a + (b - a) * t
+
+
+def _lerp_color(c1: QColor, c2: QColor, t: float) -> QColor:
+    return QColor(
+        round(_lerp(c1.red(), c2.red(), t)),
+        round(_lerp(c1.green(), c2.green(), t)),
+        round(_lerp(c1.blue(), c2.blue(), t)),
+        round(_lerp(c1.alpha(), c2.alpha(), t)),
+    )
+
+
+__all__ = ["LiquidBubbleTopBar", "BubbleButton", "SummaryPill", "DEFAULT_CATEGORIES", "DEFAULT_SUMMARY_FIELDS"]
 
 __all__ = ["LiquidBubbleTopBar", "BubbleButton", "SummaryPill", "DEFAULT_CATEGORIES", "DEFAULT_SUMMARY_FIELDS"]

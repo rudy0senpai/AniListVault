@@ -54,7 +54,7 @@ from animevault.ui.add_media_dialog import AddMediaDialog
 
 from animevault.ui.video_background import DEFAULT_OPACITY as BACKGROUND_OPACITY
 from animevault.ui.video_background import VideoBackground
-from animevault.ui.theme import application_stylesheet
+from animevault.ui.theme import application_stylesheet, apply_theme
 from animevault.ui.visual_effects import HoverLiftButton, RadialGradientLabel
 from animevault.ui.scroll_animation import ScrollRevealArea
 
@@ -264,6 +264,7 @@ class MainWindow(QMainWindow):
             parent=self,
         )
         self._nav_buttons = header.nav_buttons
+        self._header = header
         return header
 
     def _build_toolbar(self) -> QWidget:
@@ -1453,6 +1454,17 @@ class MainWindow(QMainWindow):
         }
         self.setStyleSheet(application_stylesheet_for_preferences(colors))
 
+        # Propagate the new theme to custom-painted widgets so the
+        # Bubble navigation header and Liquid Bubble top bar recolour
+        # immediately without a restart.
+        apply_theme(theme_id, {"accent": accent, "secondary": secondary,
+                                "bg": bg, "surface": surface, "text": text,
+                                "glass": f"255"})
+
+        # Apply the palette to the Bubble navigation header so the custom
+        # glass widgets recolour immediately without a restart.
+        if self._header is not None:
+            self._header.set_theme(colors, theme_id)
         # Update native widgets (background, scroll areas, cards) so the
         # reduced-effects preference is honoured across the desktop UI.
         self._background.set_effects_reduced(reduce)
