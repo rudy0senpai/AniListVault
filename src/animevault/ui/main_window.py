@@ -12,8 +12,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QSize, Qt, Signal, QSettings, QTimer
-from PySide6.QtGui import QAction, QKeySequence, QShortcut, QColor
+from PySide6.QtCore import QSize, Qt, Signal, QSettings, QTimer, QUrl
+from PySide6.QtGui import QAction, QKeySequence, QShortcut, QColor, QDesktopServices
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
     QComboBox,
@@ -297,8 +297,8 @@ class MainWindow(QMainWindow):
         topbar.retry_failed_requested.connect(self._retry_failed_enrichment)
 
         topbar.help_action.connect(
-            lambda action: self._show_about() if action == "about" else
-            self._show_readme() if action == "open_readme" else None
+            lambda action: self._show_readme() if action == "open_readme" else
+            self._show_developer_profile() if action == "developer_profile" else None
         )
         topbar.upload_action.connect(
             lambda kind: self._on_import_xlsx() if kind == "xlsx" else
@@ -366,11 +366,16 @@ class MainWindow(QMainWindow):
         rec_btn.clicked.connect(self._show_recommendations)
         row.addWidget(rec_btn)
 
-        help_btn = QPushButton("Help")
+        help_btn = QPushButton("About AnimeVault")
         help_btn.setObjectName("toolButton")
+
         help_menu = QMenu(help_btn)
-        about = help_menu.addAction("About AnimeVault")
         doc_action = help_menu.addAction("Documentation (README)")
+        developer_action = help_menu.addAction("Developer Profile")
+
+        doc_action.triggered.connect(self._show_readme)
+        developer_action.triggered.connect(self._show_developer_profile)
+
         help_btn.setMenu(help_menu)
         row.addWidget(help_btn)
 
@@ -1009,158 +1014,29 @@ class MainWindow(QMainWindow):
 
     # ── Menus / dialogs ────────────────────────────────────────────
 
-    def _show_about(self) -> None:
-        from animevault import __version__
-
-        QMessageBox.about(
-            self,
-            "About AnimeVault",
-            f"<b>AnimeVault</b> v{__version__}<br>"
-            "Anime, Manga, Manhwa and Manhua library manager with "
-            "multi-provider metadata enrichment.<br><br>"
-            "Built with PySide6 and SQLite.",
+    def _show_readme(self) -> None:
+        """Open the canonical AniListVault README on GitHub."""
+        self._open_external_url(
+            "https://github.com/rudy0senpai/AniListVault/blob/main/README.md",
+            "Documentation",
         )
 
-    def _show_readme(self) -> None:
-        """Open the README.md documentation in a web view rendered as GitHub-flavored markdown."""
-        from html import escape
+    def _show_developer_profile(self) -> None:
+        """Open the developer's public GitHub profile."""
+        self._open_external_url(
+            "https://github.com/rudy0senpai",
+            "Developer Profile",
+        )
 
-        readme_path = Path(__file__).parent.parent.parent.parent / "README.md"
-        if not readme_path.is_file():
-            readme_path = Path.cwd() / "README.md"
+    def _open_external_url(self, url: str, description: str) -> None:
+        """Open a trusted project URL using the system default browser."""
+        if not QDesktopServices.openUrl(QUrl(url)):
+            QMessageBox.warning(
+                self,
+                description,
+                f"Could not open the following address:\\n{url}",
+            )
 
-        if not readme_path.is_file():
-            QMessageBox.critical(self, "Documentation", f"README.md not found at: {readme_path}")
-            return
-
-        # Convert README.md to HTML with GitHub-flavored markdown styling
-        markdown_content = readme_path.read_text(encoding="utf-8")
-        html_content = markdown.markdown(markdown_content, extensions=["gfm"])
-
-        # Self-contained HTML document with GitHub-style markdown rendering
-        doc = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>README - AnimeVault</title>
-<style>
-  :root {{
-    color-scheme: light dark;
-  }}
-  * {{
-    box-sizing: border-box;
-  }}
-  body {{
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-    color: #24292f;
-    background: #fff;
-    margin: 0;
-    padding: 2rem 1rem;
-    line-height: 1.6;
-  }}
-  h1 {{
-    font-size: 2em;
-    border-bottom: 1px solid #eaecef;
-    padding-bottom: 0.3em;
-  }}
-  h2 {{
-    font-size: 1.5em;
-    border-bottom: 1px solid #eaecef;
-    padding-bottom: 0.3em;
-  }}
-  h3 {{
-    font-size: 1.25em;
-  }}
-  a {{
-    color: #0366d6;
-    text-decoration: none;
-  }}
-  a:hover {{
-    text-decoration: underline;
-  }}
-  code {{
-    background: #f6f8fa;
-    border-radius: 3px;
-    font-family: "SF Mono", "Consolas", "Liberation Mono", Menlo, monospace;
-    font-size: 85%;
-  }}
-  pre {{
-    background: #282c34;
-    color: #abb2bf;
-    border-radius: 6px;
-    padding: 0.75rem 1rem;
-  }}
-  pre code {{
-    background: none;
-    color: inherit;
-    font-size: 100%;
-    padding: 0;
-  }}
-  blockquote {{
-    border-left: 4px solid #dfe2e5;
-    padding: 0 1rem;
-    color: #6a737d;
-    margin: 0;
-  }}
-  ul, ol {{
-    padding-left: 2em;
-  }}
-  li {{
-    margin-bottom: 0.25em;
-  }}
-  hr {{
-    border: 0;
-    border-top: 1px solid #eaecef;
-  }}
-  table {{
-    border-collapse: collapse;
-    width: 100%;
-    margin: 1rem 0;
-  }}
-  th, td {{
-    border: 1px solid #dfe2e5;
-    padding: 0.5rem 0.75rem;
-    text-align: left;
-  }}
-  th {{
-    background: #f6f8fa;
-    font-weight: 600;
-  }}
-  img {{
-    max-width: 100%;
-    border-radius: 6px;
-  }}
-  .markdown-body {{
-    max-width: 800px;
-    margin: 0 auto;
-  }}
-  .scrollable {{
-    max-height: 600px;
-    overflow-y: auto;
-  }}
-</style>
-</head>
-<body>
-<div class="markdown-body">
-{html_content}
-</div>
-</body>
-</html>"""
-        # Use a plain QWebEngineView to display the documentation
-        doc_view = QWebEngineView(self)
-        doc_view.setHtml(doc)
-        doc_view.page().setBackgroundColor(QColor(0, 0, 0, 0))
-        doc_view.setStyleSheet("background: transparent;")
-
-        dialog = QDialog(self)
-        dialog.setObjectName("readmeDialog")
-        dialog.setWindowTitle("README - AnimeVault")
-        dialog.resize(900, 700)
-        layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(doc_view)
-        dialog.exec()
 
 # (theme-change callbacks were retired with the 26-theme system)
 
@@ -1524,6 +1400,45 @@ class MainWindow(QMainWindow):
           set('--av-text', c.text || '#f4f6fb');
           set('--lg-teal', c.accent || '#a3eee2');
           set('--lg-text', c.text || '#f4f6fb');
+           // Detect light palettes for high-contrast glass surfaces.
+           // Determine light mode from the actual foreground text colour.
+           // Dark text indicates a light theme, regardless of the background token.
+           const probe = document.createElement('canvas').getContext('2d');
+           let normalizedText = '#f4f6fb';
+
+           if (probe) {{
+             probe.fillStyle = '#f4f6fb';
+             probe.fillStyle = String(c.text || '#f4f6fb');
+             normalizedText = probe.fillStyle;
+           }}
+
+           const hexMatch = normalizedText.match(/^#([0-9a-f]{{6}})$/i);
+           const rgbMatch = normalizedText.match(
+             /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i
+           );
+
+           let rgb = null;
+
+           if (hexMatch) {{
+             const value = parseInt(hexMatch[1], 16);
+             rgb = [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+           }} else if (rgbMatch) {{
+             rgb = [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])];
+           }}
+
+           const linear = n => {{
+             const v = n / 255;
+             return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+           }};
+
+           const textLuminance = rgb
+             ? 0.2126 * linear(rgb[0]) +
+               0.7152 * linear(rgb[1]) +
+               0.0722 * linear(rgb[2])
+             : 1;
+
+           root.classList.toggle('av-light', !!rgb && textLuminance < 0.45);
+
           set('--lg-blur', {json.dumps(blur)});
           root.classList.toggle('av-reduce-effects', !!s.appearance.reduce);
           root.classList.toggle('av-no-animations', !s.appearance.animations || !!s.appearance.reduce);

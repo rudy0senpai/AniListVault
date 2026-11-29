@@ -345,3 +345,133 @@
   .av-card { transform: none; }
   .av-poster, .av-body { transform: none; }
 }
+
+
+/* AnimeVault high-contrast light theme */
+.av-light {
+  --lg-text-dim: var(--lg-text);
+  --lg-fill: rgba(255,255,255,.58);
+  --lg-fill-strong: rgba(255,255,255,.82);
+}
+
+.av-light .glass {
+  color: var(--lg-text);
+  text-shadow: none;
+  background:
+    radial-gradient(100% 45% at 20% 0%, rgba(255,255,255,.9), transparent 65%),
+    linear-gradient(155deg, rgba(255,255,255,.82), rgba(255,255,255,.52));
+  border-color: rgba(45,55,75,.23);
+  box-shadow:
+    inset 0 1px 1px rgba(255,255,255,.95),
+    inset 0 -2px 5px rgba(55,70,95,.08),
+    0 16px 30px -16px rgba(20,30,55,.22);
+}
+
+.av-light .av-scrim {
+  background: rgba(42,52,72,.20);
+}
+
+.av-light .av-modal {
+  color: var(--lg-text);
+}
+
+.av-light .av-modal-bar {
+  color: var(--lg-text);
+  background: linear-gradient(
+    180deg,
+    rgba(255,255,255,.96),
+    rgba(255,255,255,.72)
+  );
+  box-shadow: inset 0 -1px 0 rgba(45,55,75,.18);
+}
+
+.av-light .av-native,
+.av-light .av-synopsis,
+.av-light .av-row dt {
+  color: var(--lg-text);
+  text-shadow: none;
+}
+
+.av-light .av-section {
+  color: var(--lg-text);
+  background: rgba(255,255,255,.60);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.95),
+    inset 0 0 0 1px rgba(45,55,75,.12);
+}
+
+.av-light .av-row + .av-row {
+  border-top-color: rgba(45,55,75,.16);
+}
+
+.av-light .av-close {
+  color: var(--lg-text);
+}
+
+
+/* AnimeVault final light modal contrast override */
+.av-light {
+  --lg-text-dim: var(--av-text, #263247);
+}
+
+.av-light .av-modal,
+.av-light .av-modal.glass {
+  color: var(--av-text, #263247) !important;
+  background:
+    linear-gradient(
+      145deg,
+      rgba(255,255,255,.97),
+      rgba(244,247,253,.94) 55%,
+      rgba(235,241,251,.96)
+    ) !important;
+  text-shadow: none !important;
+  border: 1px solid rgba(48,61,87,.24) !important;
+  box-shadow:
+    inset 0 1px 1px rgba(255,255,255,.98),
+    0 18px 42px rgba(28,39,65,.20) !important;
+}
+
+.av-light .av-modal-bar {
+  color: var(--av-text, #263247) !important;
+  background: linear-gradient(
+    180deg,
+    rgba(255,255,255,.99),
+    rgba(232,238,249,.96)
+  ) !important;
+  box-shadow: inset 0 -1px 0 rgba(48,61,87,.18) !important;
+}
+
+.av-light .av-modal-bar span,
+.av-light .av-modal .av-hero h2,
+.av-light .av-modal .av-native,
+.av-light .av-modal .av-synopsis,
+.av-light .av-modal .av-section h3,
+.av-light .av-modal .av-row dt,
+.av-light .av-modal .av-row dd {
+  color: var(--av-text, #263247) !important;
+  text-shadow: none !important;
+  opacity: 1 !important;
+}
+
+.av-light .av-modal .av-section {
+  color: var(--av-text, #263247) !important;
+  background: rgba(255,255,255,.76) !important;
+  border: 1px solid rgba(48,61,87,.17) !important;
+  box-shadow:
+    inset 0 1px 1px rgba(255,255,255,.98),
+    0 5px 16px rgba(35,48,75,.06) !important;
+}
+
+.av-light .av-modal .av-row + .av-row {
+  border-top: 1px solid rgba(48,61,87,.15) !important;
+}
+
+.av-light .av-modal .av-close {
+  color: var(--av-text, #263247) !important;
+  text-shadow: none !important;
+}
+
+.av-light .av-modal::before,
+.av-light .av-modal::after {
+  pointer-events: none;
+}

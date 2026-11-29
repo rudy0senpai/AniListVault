@@ -407,9 +407,9 @@ class LiquidBubbleTopBar(QFrame):
         rec.clicked.connect(self.recommendations_requested.emit)
         row.addWidget(rec)
 
-        help_button = self._make_menu_button("Help", [
-            ("About AnimeVault", "about"),
+        help_button = self._make_menu_button("About AnimeVault", [
             ("Documentation (README)", "open_readme"),
+            ("Developer Profile", "developer_profile"),
         ], self.help_action)
         row.addWidget(help_button)
         row.addSpacing(10)

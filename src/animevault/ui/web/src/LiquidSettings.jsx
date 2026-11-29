@@ -200,6 +200,37 @@ const CSS = `
   backdrop-filter:blur(var(--sv-blur)) saturate(1.8);-webkit-backdrop-filter:blur(var(--sv-blur)) saturate(1.8);
   border:1px solid rgba(255,255,255,.14);border-radius:30px;
   box-shadow:inset 0 1px 1px rgba(255,255,255,.45),inset 0 -12px 22px rgba(var(--sec),.06),0 20px 40px -22px rgba(0,0,0,.7);}
+
+/* AnimeVault accessible light settings contrast */
+.sv--light .sv-navitem,
+.sv--light .sv-sub,
+.sv--light .sv-hint,
+.sv--light .sv-row small,
+.sv--light .sv-dirty,
+.sv--light .sv-lab,
+.sv--light .sv-swatchcol {
+  color: rgb(var(--txt));
+}
+
+.sv--light .sv-row {
+  background: rgba(255,255,255,.58);
+  border-color: rgba(var(--txt),.20);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.9);
+}
+
+.sv--light .sv-search input,
+.sv--light .sv-select,
+.sv--light .sv-input {
+  color: rgb(var(--txt));
+  background: rgba(255,255,255,.86);
+  border-color: rgba(var(--txt),.28);
+  box-shadow: inset 0 1px 3px rgba(25,35,50,.08);
+}
+
+.sv--light .sv-navitem[aria-selected="true"] {
+  color: rgb(var(--txt));
+  text-shadow: none;
+}
 .sv--light .sv-glass{box-shadow:inset 0 1px 1px rgba(255,255,255,.9),0 20px 40px -24px rgba(0,0,0,.3);}
 
 /* header */
