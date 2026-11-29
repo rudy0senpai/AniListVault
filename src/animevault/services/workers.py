@@ -150,7 +150,29 @@ class BulkEnrichmentWorker(QThread):
 
     @staticmethod
     def _literature_needs(item: Literature) -> bool:
-        return not (item.synopsis and item.anilist_id)
+        """Fetch metadata when core metadata or a usable cover is missing."""
+
+        metadata_complete = bool(
+            item.synopsis and item.anilist_id
+        )
+
+        cover_url = str(
+            getattr(item, "cover_url", "") or ""
+        ).strip()
+
+        cover_path = str(
+            getattr(item, "cover_path", "") or ""
+        ).strip()
+
+        local_cover_exists = bool(
+            cover_path and Path(cover_path).is_file()
+        )
+
+        cover_available = bool(cover_url) or local_cover_exists
+
+        return not (
+            metadata_complete and cover_available
+        )
 
     # ── Main loop ──────────────────────────────────────────────────
 

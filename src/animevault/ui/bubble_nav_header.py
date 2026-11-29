@@ -120,6 +120,7 @@ class BubbleNavButton(QPushButton):
         self._press = 0.0
         self._active = 1.0 if self.isChecked() else 0.0
         self._mouse_pos: QPointF | None = None
+        self._colors: dict[str, str] = {}
 
         self._hover_anim = QPropertyAnimation(self, b"hoverProgress", self)
         self._hover_anim.setDuration(210)
@@ -308,40 +309,29 @@ class BubbleNavButton(QPushButton):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(rect.adjusted(-1, -1, 1, 1), radius + 1, radius + 1)
 
-        # Crisp text
-        text_color = _lerp_color(QColor(186, 198, 224, 235), QColor(245, 249, 255, 255), max(a, h * 0.75))
+        # Draw the navbar label directly because this widget overrides paintEvent().
+        palette = self._colors
+
+        normal_text = QColor(palette.get("text", "#F4F6FB"))
+        if normal_text.lightness() < 145:
+            normal_text = QColor("#EAF0FC")
+
+        active_text = QColor(palette.get("nav_active_text", "#FFFFFF"))
+        if active_text.lightness() < 145:
+            active_text = QColor("#FFFFFF")
+
+        text_color = _lerp_color(
+            normal_text,
+            active_text,
+            max(a, h * 0.75),
+        )
+
         painter.setPen(text_color)
         painter.setFont(self.font())
-        self.update()
-
-        self.update()
-
-    def set_theme(
-        self,
-        colors: Mapping[str, str],
-        theme_id: str | None = None,
-    ) -> None:
-        self._theme_id = theme_id
-
-        secondary = QColor(
-            colors.get("secondary", "#c7b6ff")
-        )
-        secondary.setAlpha(125)
-
-        self._shadow.setColor(
-            _lerp_color(
-                QColor(0, 0, 0, 100),
-                secondary,
-                self._hover,
-            )
-        )
-        self.update()
-
-        # Crisp text
-        text_color = _lerp_color(
-            QColor(186, 198, 224, 235),
-            QColor(245, 249, 255, 255),
-            max(a, h * 0.75),
+        painter.drawText(
+            rect,
+            Qt.AlignmentFlag.AlignCenter,
+            self.text(),
         )
 
     def set_theme(
@@ -353,6 +343,7 @@ class BubbleNavButton(QPushButton):
         self._colors = dict(colors)
         self._update_shadow()
         self.update()
+
 
 class BubbleSettingsButton(QPushButton):
     """Circular 3D Liquid Glass settings gear bubble with smooth rotation on hover."""
