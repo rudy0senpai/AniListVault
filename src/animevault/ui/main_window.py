@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 import os
 import json
+
+logger = logging.getLogger(__name__)
 from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -248,37 +250,20 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
     def _build_header(self) -> QWidget:
-        # Keep the host-owned AnimeVault brand/category/settings row.
-        header = QWidget()
-        header.setObjectName("headerBar")
-        header.setFixedHeight(50)
-        row = QHBoxLayout(header)
-        row.setContentsMargins(18, 5, 18, 5)
-        row.setSpacing(12)
-        icon = QLabel("◐")
-        icon.setObjectName("appIcon")
-        row.addWidget(icon)
-        title = RadialGradientLabel("AnimeVault")
-        title.setObjectName("appTitle")
-        row.addWidget(title)
-        row.addSpacing(10)
-        self._nav_buttons: dict[str, QPushButton] = {}
-        for category in (MEDIA_ANIME, MEDIA_MANGA, MEDIA_MANHWA, MEDIA_MANHUA):
-            button = QPushButton(CATEGORY_LABELS[category])
-            button.setObjectName("navTab")
-            button.setCheckable(True)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(lambda _checked=False, c=category: self._on_category_changed(c))
-            self._nav_buttons[category] = button
-            row.addWidget(button)
-        self._nav_buttons[self._category].setChecked(True)
-        row.addStretch(1)
-        settings = QPushButton("⚙")
-        settings.setObjectName("settingsButton")
-        settings.setFixedSize(38, 38)
-        settings.setToolTip("Settings")
-        settings.clicked.connect(self._show_settings_panel)
-        row.addWidget(settings)
+        from animevault.ui.bubble_nav_header import BubbleNavHeader
+
+        categories = [
+            (c, CATEGORY_LABELS[c])
+            for c in (MEDIA_ANIME, MEDIA_MANGA, MEDIA_MANHWA, MEDIA_MANHUA)
+        ]
+        header = BubbleNavHeader(
+            categories,
+            initial_category=self._category,
+            on_category_changed=self._on_category_changed,
+            on_settings_clicked=self._show_settings_panel,
+            parent=self,
+        )
+        self._nav_buttons = header.nav_buttons
         return header
 
     def _build_toolbar(self) -> QWidget:
@@ -1334,32 +1319,106 @@ class MainWindow(QMainWindow):
 
     def _show_recommendations(self) -> None:
         """Show one reusable, independent Recommendations window."""
+        from animevault.services.feedback_store import default_state_dir
         from animevault.ui.recommendations_window import open_recommendations
 
         window = getattr(self, "_recommendation_window", None)
         if window is not None:
             try:
-                if window.isVisible():
-                    window.show()
-                    window.raise_()
-                    window.activateWindow()
-                    return
+                window.show()
+                window.raise_()
+                window.activateWindow()
+                return
             except RuntimeError:
                 self._recommendation_window = None
 
-        # Build a library provider (a zero-argument callable returning the items).
-        try:
-            from animevault.models.anime import Anime
-            from animevault.models.literature import Literature
-            def library_provider():
-                return list(Anime.all()) + list(Literature.all())
-        except Exception:
-            library_provider = lambda: []
+        def library_provider():
+            return list(Anime.all()) + list(Literature.all())
 
-        # Use the app's state directory for persisted pool/feedback.
         from animevault.app import get_app
-        state_dir = getattr(get_app(), "state_dir", None) or Path.home() / ".animevault" / "recommendation_state"
-        open_recommendations(self, library_provider, state_dir)
+        state_dir = getattr(get_app(), "state_dir", None) or default_state_dir()
+        win = open_recommendations(self, library_provider, state_dir)
+        self._recommendation_window = win
+        win.addRequested.connect(self.add_planned_from_json, Qt.ConnectionType.UniqueConnection)
+        win.destroyed.connect(lambda _=None: setattr(self, "_recommendation_window", None))
+
+    def add_planned_from_json(self, payload_json: str) -> Optional[Anime]:
+        """Insert a recommended anime into the library as Plan to Watch."""
+        from animevault.models.anime import STATUS_PLAN_TO_WATCH
+
+        try:
+            data = json.loads(payload_json)
+        except (TypeError, ValueError) as exc:
+            self.statusMessage(f"Could not add recommendation: invalid payload ({exc})", "error")
+            return None
+
+        if not isinstance(data, dict):
+            self.statusMessage("Could not add recommendation: invalid candidate data.", "error")
+            return None
+
+        title = str(data.get("title") or data.get("titleJp") or "").strip()
+        if not title:
+            self.statusMessage("Could not add recommendation: missing title.", "error")
+            return None
+
+        def _pos_int(val) -> Optional[int]:
+            if val is None or val == "" or isinstance(val, bool):
+                return None
+            try:
+                n = int(val)
+                return n if n > 0 else None
+            except (TypeError, ValueError):
+                return None
+
+        anilist_id = _pos_int(data.get("id") if data.get("id") is not None else data.get("anilist_id"))
+        mal_id = _pos_int(data.get("malId") if data.get("malId") is not None else data.get("mal_id"))
+        title_ja = str(data.get("titleJp") or data.get("title_ja") or "").strip()
+
+        existing = None
+        if anilist_id is not None:
+            existing = Anime.find_by_provider_id(anilist_id=anilist_id)
+        if existing is None and mal_id is not None:
+            existing = Anime.find_by_provider_id(mal_id=mal_id)
+        if existing is None:
+            existing = Anime.find_by_title(title)
+        if existing is None and title_ja:
+            existing = Anime.find_by_title(title_ja)
+
+        if existing is not None:
+            self.statusMessage(f'"{existing.title}" is already in your library.', "info")
+            return None
+
+        raw_episodes = data.get("episodes")
+        try:
+            episodes = max(0, int(raw_episodes)) if raw_episodes is not None else 0
+        except (TypeError, ValueError):
+            episodes = 0
+
+        raw_year = data.get("year")
+        season_year = _pos_int(raw_year)
+
+        genres = [str(g).strip() for g in (data.get("tags") or data.get("genres") or []) if str(g).strip()]
+        studios = [str(s).strip() for s in (data.get("studios") or []) if str(s).strip()]
+
+        created = Anime.create(
+            title=title,
+            title_ja=title_ja,
+            episodes=episodes,
+            status=STATUS_PLAN_TO_WATCH,
+            synopsis=str(data.get("synopsis") or "").strip(),
+            media_type=str(data.get("type") or "").strip(),
+            airing_status=str(data.get("status") or "").strip(),
+            genres=genres,
+            studios=studios,
+            season_year=season_year,
+            poster_url=str(data.get("img") or data.get("poster_url") or "").strip(),
+            anilist_id=anilist_id,
+            mal_id=mal_id,
+            source_provider="anilist" if anilist_id is not None else "",
+        )
+        self.library_changed.emit()
+        self.statusMessage(f'Added "{created.title}" to Plan to Watch.', "info")
+        return created
 
     # ── Settings application (Liquid Glass) ───────────────────────────────
 

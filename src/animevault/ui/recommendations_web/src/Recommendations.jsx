@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-//import "./liquid-glass.css"; // shared glass tokens + .glass surface
+import "./liquid-glass.css"; // shared glass tokens + .glass surface
 import "./recommendations.css";
 import { SAMPLE_RECS } from "./sampleRecs";
 
@@ -27,16 +27,37 @@ function useRecs() {
     if (!window.qt) return;
     const s = document.createElement("script");
     s.src = "qrc:///qtwebchannel/qwebchannel.js";
-    s.onload = () =>
+    s.onerror = () => {
+      setError("Failed to load Qt WebChannel bridge (qwebchannel.js).");
+      setBusy(false);
+    };
+    s.onload = () => {
+      if (!window.QWebChannel || !window.qt?.webChannelTransport) {
+        setError("Qt WebChannel transport is unavailable.");
+        setBusy(false);
+        return;
+      }
       new window.QWebChannel(window.qt.webChannelTransport, (ch) => {
-        const r = ch.objects.recs;
+        const r = ch.objects?.recs;
+        if (!r) {
+          setError("Python recommendation bridge ('recs') was not registered.");
+          setBusy(false);
+          return;
+        }
         r.progress.connect(setMsg);
         r.result.connect((j) => { const d = JSON.parse(j); setData(d); setMode(d.mode); setBusy(false); setError(null); });
         r.error.connect((m) => { setError(m); setBusy(false); });
+        r.posterReady?.connect((id, uri) => {
+          setData((d) => d && {
+            ...d,
+            items: d.items.map((item) => item.id === id ? { ...item, img: uri, posterResolved: true } : item),
+          });
+        });
         window.recs = r;
         setApi(r);
         r.load("balanced", false);
       });
+    };
     document.head.appendChild(s);
     return () => s.remove();
   }, []);
@@ -76,14 +97,60 @@ const Ico = ({ title, onClick, children, tone }) => (
   <button className={`rc-ico ${tone || ""}`} title={title} aria-label={title} onClick={onClick}>{children}</button>
 );
 
-function RecCard({ it, onAct, onOpen }) {
+function RecCard({ it, onAct, onOpen, api }) {
   const tilt = useTilt();
+  const [imgSrc, setImgSrc] = useState(it.img || it.imgFallback || "");
+  const [imgState, setImgState] = useState(it.img || it.imgFallback ? "loading" : "error");
+  const triedFallback = useRef(false);
+  const triedBridge = useRef(false);
+
+  useEffect(() => {
+    const next = it.img || it.imgFallback || "";
+    setImgSrc(next);
+    if (next) {
+      setImgState("loading");
+    } else if (api?.resolvePoster && !it.posterResolved && !triedBridge.current) {
+      triedBridge.current = true;
+      setImgState("loading");
+      api.resolvePoster(it.id);
+    } else {
+      setImgState("error");
+    }
+  }, [it.id, it.img, it.imgFallback, it.posterResolved, api]);
+
+  const handleImgError = () => {
+    if (!triedFallback.current && it.imgFallback && imgSrc !== it.imgFallback) {
+      triedFallback.current = true;
+      setImgSrc(it.imgFallback);
+      setImgState("loading");
+      return;
+    }
+    if (!triedBridge.current && api?.resolvePoster && !it.posterResolved) {
+      triedBridge.current = true;
+      setImgState("loading");
+      api.resolvePoster(it.id);
+      return;
+    }
+    setImgState("error");
+  };
+
   const meta = [it.type, it.episodes ? `${it.episodes} ep` : null, it.year, it.score ? `★ ${it.score.toFixed(1)}` : null].filter(Boolean).join(" · ");
   return (
     <article className="glass rc-card" {...tilt}>
-      <div className="rc-poster">
-        <span className="rc-ph">{it.title.charAt(0)}</span>
-        {it.img && <img src={it.img} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => (e.currentTarget.style.display = "none")} />}
+      <div className={`rc-poster ${imgState === "loading" ? "is-loading" : ""}`}>
+        <span className="rc-ph" aria-hidden="true">{it.title.charAt(0)}</span>
+        {imgSrc && imgState !== "error" && (
+          <img
+            src={imgSrc}
+            alt={it.title}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            className={imgState === "loaded" ? "is-loaded" : ""}
+            onLoad={() => setImgState("loaded")}
+            onError={handleImgError}
+          />
+        )}
         <b className="rc-match" style={{ "--k": (it.match - 60) / 40 }}>{it.match}%</b>
         {it.airing && <span className="rc-air">Airing</span>}
       </div>
@@ -186,7 +253,7 @@ export default function Recommendations() {
       )}
 
       {!error && data && (shown.length ? (
-        <div className="rc-grid">{shown.map((it) => <RecCard key={it.id} it={it} onAct={act} onOpen={open} />)}</div>
+        <div className="rc-grid">{shown.map((it) => <RecCard key={it.id} it={it} onAct={act} onOpen={open} api={api} />)}</div>
       ) : (
         <div className="glass rc-state">
           <p>{items.length ? "No picks match these filters." : "No recommendations yet. Add and rate more anime, then refresh."}</p>

@@ -98,12 +98,14 @@
 
 /* ───────── Card (tilts like a floating bubble) ───────── */
 .av-card {
+  box-sizing: border-box;
   display: flex;
   gap: 18px;
   padding: 16px;
   cursor: pointer;
   text-align: left;
   width: 100%;
+  max-width: 100%;
   border: 0;
   transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(var(--s, 1));
   transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.35s ease;

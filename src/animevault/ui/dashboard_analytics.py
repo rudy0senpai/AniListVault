@@ -958,16 +958,19 @@ class DashboardPanel(QFrame):
         layout.addWidget(label)
 
     def _open_recommendation_dialog(self) -> None:
-        from animevault.ui.recommendations_window import open_recommendations
+        from PySide6.QtCore import Qt
         from animevault.app import get_app
+        from animevault.services.feedback_store import default_state_dir
+        from animevault.ui.recommendations_window import open_recommendations
 
-        state_dir = getattr(get_app(), "state_dir", None) or Path.home() / ".animevault" / "recommendation_state"
-        # Build a library provider from the dashboard's anime list
+        state_dir = getattr(get_app(), "state_dir", None) or default_state_dir()
         def library_provider():
             return list(self._animes)
 
-        # Use the existing window if open, otherwise open a new one
-        open_recommendations(self, library_provider, state_dir)
+        win = open_recommendations(self.window(), library_provider, state_dir)
+        main_win = self.window()
+        if hasattr(main_win, "add_planned_from_json"):
+            win.addRequested.connect(main_win.add_planned_from_json, Qt.ConnectionType.UniqueConnection)
 
     def _refresh_styles(self) -> None:
         """Refresh chart/panel painting after application theme changes."""

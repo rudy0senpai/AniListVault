@@ -368,6 +368,7 @@ class LiquidBubbleTopBar(QFrame):
         row.addWidget(tools)
 
         rec = BubbleButton("🎯  Recommendations", variant="primary", parent=host)
+        rec.setObjectName("primaryButton")
         rec.setMinimumWidth(194)
         rec.clicked.connect(self.recommendations_requested.emit)
         row.addWidget(rec)

@@ -946,8 +946,10 @@ class DashboardPanel(QFrame):
         root.addWidget(frame, 0)
 
     def _open_recommendation_dialog(self) -> None:
-        from animevault.ui.recommendations_window import open_recommendations
+        from PySide6.QtCore import Qt
         from animevault.app import get_app
+        from animevault.services.feedback_store import default_state_dir
+        from animevault.ui.recommendations_window import open_recommendations
 
         animes = getattr(self, "_animes", None)
         if animes is None:
@@ -957,11 +959,14 @@ class DashboardPanel(QFrame):
             except Exception:
                 animes = []
 
-        state_dir = getattr(get_app(), "state_dir", None) or Path.home() / ".animevault" / "recommendation_state"
+        state_dir = getattr(get_app(), "state_dir", None) or default_state_dir()
         def library_provider():
             return list(animes)
 
-        open_recommendations(self, library_provider, state_dir)
+        win = open_recommendations(self.window(), library_provider, state_dir)
+        main_win = self.window()
+        if hasattr(main_win, "add_planned_from_json"):
+            win.addRequested.connect(main_win.add_planned_from_json, Qt.ConnectionType.UniqueConnection)
 
 
     def _on_effects_changed(self, enabled: bool) -> None:
