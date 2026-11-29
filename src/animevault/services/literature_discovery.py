@@ -129,8 +129,82 @@ class LiteratureSearchService:
         return not expected_category or not meta.category or meta.category.casefold() == expected_category.casefold()
     @classmethod
     def _reliable(cls, results, variants, expected_category):
-        scores = sorted((cls._score(m, variants) for m in results if cls._compatible(m, expected_category)), reverse=True)
-        return bool(scores and scores[0] >= 95 and (len(scores) == 1 or scores[0] - scores[1] >= 8))
+        scores = sorted(
+            (cls._score(m, variants) for m in results
+             if cls._compatible(m, expected_category)),
+            reverse=True,
+        )
+        return bool(
+            scores and scores[0] >= 95
+            and (len(scores) == 1 or scores[0] - scores[1] >= 8)
+        )
+
+    @classmethod
+    def _attach_fallback_cover(
+        cls, primary, fallback, variants, expected_category
+    ):
+        """Attach a fallback cover only to a confidently identified primary title."""
+
+        ranked = [
+            (cls._score(meta, variants), meta)
+            for meta in primary
+            if cls._compatible(meta, expected_category)
+        ]
+        ranked.sort(key=lambda row: row[0], reverse=True)
+
+        if not ranked or ranked[0][0] < 95:
+            return
+
+        if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < 8:
+            return
+
+        target = ranked[0][1]
+        if target.cover_url:
+            return
+
+        def title_keys(meta):
+            values = [
+                meta.title, meta.title_en, meta.title_romaji,
+                meta.title_native, *meta.synonyms,
+            ]
+            return {_norm(value) for value in values if _norm(value)}
+
+        target_titles = title_keys(target)
+        target_year = (target.started_at or "")[:4]
+
+        matches = []
+
+        for candidate in fallback:
+            if not candidate.cover_url:
+                continue
+            if not cls._compatible(candidate, expected_category):
+                continue
+            if cls._score(candidate, variants) < 95:
+                continue
+
+            candidate_year = (candidate.started_at or "")[:4]
+
+            if target_year and candidate_year and target_year != candidate_year:
+                continue
+
+            shared_ids = bool(
+                cls._provider_identities(target)
+                & cls._provider_identities(candidate)
+            )
+            shared_titles = bool(target_titles & title_keys(candidate))
+
+            if shared_ids or shared_titles:
+                matches.append(candidate)
+
+        # Do not guess when equally plausible fallback candidates disagree.
+        cover_urls = {
+            str(candidate.cover_url).strip()
+            for candidate in matches
+            if candidate.cover_url
+        }
+
+        if len(cover_urls) == 1:
+            target.cover_url = next(iter(cover_urls))
     def search(self, query, limit=15, *, force_refresh=False, aliases=None, expected_category=None):
         q = (query or "").strip(); self.last_cache_hit, self.last_outcome = False, ""
         if not q: return []
@@ -138,22 +212,181 @@ class LiteratureSearchService:
         key = f"search:literature:{q.casefold()}:{int(limit)}:{'|'.join(alias_values).casefold()}:{(expected_category or '').casefold()}"
         cached = None if force_refresh else cache.get(key, ttl=cache.TTL_METADATA)
         if isinstance(cached, list):
-            self.last_cache_hit = True
-            cached_results = [LiteratureMetadata(**item) for item in cached]
+            cached_results = [
+                LiteratureMetadata(**item) for item in cached
+            ]
+
             variants = build_search_variants(q, alias_values)
-            self.last_search_report = {"original_title": q, "variants": variants,
-                "providers_searched": list(dict.fromkeys(m.search_provider or m.source_provider for m in cached_results)),
-                "queries": [f"{m.search_provider}:{m.search_query}" for m in cached_results if m.search_query],
-                "candidates": [{"provider": m.search_provider or m.source_provider, "query": m.search_query, "title": m.display_title(), "score": self._score(m, [q, *alias_values]), "anilist_id":m.anilist_id,"kitsu_id":m.kitsu_id,"mal_id":m.mal_id,"provider_ids":m.provider_ids,"category":m.category,"format":m.format,"status":m.status,"started_at":m.started_at,"authors":m.authors} for m in cached_results],
-                "errors": [], "providers_not_configured": []}
-            return cached_results
+            strong_variants = [q, *alias_values]
+
+            cached_reliable = self._reliable(
+                cached_results,
+                strong_variants,
+                expected_category,
+            )
+
+            reliable_candidates = [
+                meta for meta in cached_results
+                if self._compatible(meta, expected_category)
+                and self._score(meta, strong_variants) >= 95
+            ]
+
+            cache_has_cover = any(
+                bool(meta.cover_url) for meta in reliable_candidates
+            )
+
+            # Weak/ambiguous cached candidates must not suppress discovery.
+            needs_discovery = not cached_reliable
+
+            # A reliable match without a cover can use a compatible fallback.
+            needs_cover = (
+                bool(expected_category)
+                and cached_reliable
+                and not cache_has_cover
+            )
+
+            fallback_searched = []
+            fallback_errors = []
+            results = list(cached_results)
+
+            if self._fallback_providers and (
+                needs_discovery or needs_cover
+            ):
+                fallback, fallback_searched, fallback_errors = (
+                    self._query_providers(
+                        self._fallback_providers,
+                        variants,
+                        limit,
+                        strong_variants,
+                        expected_category,
+                    )
+                )
+
+                if needs_cover:
+                    self._attach_fallback_cover(
+                        cached_results,
+                        fallback,
+                        strong_variants,
+                        expected_category,
+                    )
+                    results = cached_results
+                else:
+                    results = self._deduplicate_across_providers(
+                        cached_results,
+                        fallback,
+                    )
+
+                if results:
+                    try:
+                        cache.put(key, [vars(meta) for meta in results[:limit]])
+                    except Exception:
+                        logger.debug(
+                            "Could not update literature cache",
+                            exc_info=True,
+                        )
+
+            self.last_cache_hit = True
+
+            cached_provider_names = [
+                meta.search_provider or meta.source_provider
+                for meta in cached_results
+                if meta.search_provider or meta.source_provider
+            ]
+
+            fallback_provider_names = [
+                entry.split(":", 1)[0]
+                for entry in fallback_searched
+            ]
+
+            results.sort(
+                key=lambda meta: self._score(meta, variants),
+                reverse=True,
+            )
+
+            self.last_search_report = {
+                "original_title": q,
+                "variants": variants,
+                "providers_searched": list(dict.fromkeys(
+                    cached_provider_names + fallback_provider_names
+                )),
+                "queries": [
+                    f"{meta.search_provider}:{meta.search_query}"
+                    for meta in cached_results
+                    if meta.search_provider and meta.search_query
+                ] + fallback_searched,
+                "candidates": [
+                    {
+                        "provider": meta.search_provider or meta.source_provider,
+                        "query": meta.search_query,
+                        "title": meta.display_title(),
+                        "score": self._score(meta, strong_variants),
+                        "anilist_id": meta.anilist_id,
+                        "kitsu_id": meta.kitsu_id,
+                        "mal_id": meta.mal_id,
+                        "provider_ids": meta.provider_ids,
+                        "category": meta.category,
+                        "format": meta.format,
+                        "started_at": meta.started_at,
+                        "cover_found": bool(meta.cover_url),
+                    }
+                    for meta in results[:limit]
+                ],
+                "errors": [
+                    {
+                        "provider": name,
+                        "category": (
+                            "rate_limited" if error.status_code == 429
+                            else "temporarily_unavailable" if error.retryable
+                            else "provider_error"
+                        ),
+                    }
+                    for name, error in fallback_errors
+                ],
+                "providers_not_configured": [],
+            }
+
+            return results[:limit]
+
         variants = build_search_variants(q, alias_values)
         strong_variants = [q, *alias_values]
-        results, searched, errors = self._query_providers(self._providers, variants, limit, strong_variants, expected_category)
-        if not self._reliable(results, strong_variants, expected_category):
-            fallback, extra_searches, extra_errors = self._query_providers(self._fallback_providers, variants, limit, strong_variants, expected_category)
-            searched += extra_searches; errors += extra_errors
-            results = self._deduplicate_across_providers(results, fallback)
+        results, searched, errors = self._query_providers(
+            self._providers, variants, limit, strong_variants, expected_category
+        )
+
+        primary_reliable = self._reliable(
+            results, strong_variants, expected_category
+        )
+        primary_candidates = [
+            m for m in results
+            if self._compatible(m, expected_category)
+            and self._score(m, strong_variants) >= 95
+        ]
+        primary_needs_cover = (
+            bool(expected_category)
+            and primary_reliable
+            and primary_candidates
+            and not any(m.cover_url for m in primary_candidates)
+        )
+
+        if not primary_reliable or primary_needs_cover:
+            fallback, extra_searches, extra_errors = self._query_providers(
+                self._fallback_providers,
+                variants,
+                limit,
+                strong_variants,
+                expected_category,
+            )
+            searched += extra_searches
+            errors += extra_errors
+
+            if primary_needs_cover:
+                self._attach_fallback_cover(
+                    results, fallback, strong_variants, expected_category
+                )
+            else:
+                results = self._deduplicate_across_providers(
+                    results, fallback
+                )
         results.sort(key=lambda m: self._score(m, variants), reverse=True)
         self.last_search_report = {"original_title": q, "variants": variants,
             "providers_searched": list(dict.fromkeys(s.split(":", 1)[0] for s in searched)),
@@ -180,12 +413,53 @@ class LiteratureSearchService:
                         and self._compatible(detail, expected_category)
                         and self._score(detail, strong_variants) >= 95):
                     detail.search_query, detail.search_provider = query, provider.name
+
+                    fallback_searched = []
+                    fallback_errors = []
+
+                    # An exact AniList ID is trustworthy, but its cover may be absent.
+                    # Ask fallback providers for the cover without replacing AniList metadata.
+                    if expected_category and not detail.cover_url and self._fallback_providers:
+                        variants = build_search_variants(query, aliases)
+                        fallback, fallback_searched, fallback_errors = self._query_providers(
+                            self._fallback_providers,
+                            variants,
+                            10,
+                            strong_variants,
+                            expected_category,
+                        )
+                        self._attach_fallback_cover(
+                            [detail], fallback, strong_variants, expected_category
+                        )
+
                     self.last_cache_hit = False
                     self.last_outcome = "matched"
-                    self.last_search_report = {"original_title": query, "variants": build_search_variants(query, aliases),
-                        "providers_searched": [provider.name], "queries": [f"{provider.name}:id={anilist_id}"],
-                        "candidates": [{"provider": provider.name, "query": f"id={anilist_id}", "title": detail.display_title(), "score": self._score(detail, strong_variants), "anilist_id": detail.anilist_id}],
-                        "errors": [], "providers_not_configured": []}
+                    self.last_search_report = {
+                        "original_title": query,
+                        "variants": build_search_variants(query, aliases),
+                        "providers_searched": [provider.name] + list(dict.fromkeys(
+                            name.split(":", 1)[0] for name in fallback_searched
+                        )),
+                        "queries": [f"{provider.name}:id={anilist_id}"] + fallback_searched,
+                        "candidates": [{
+                            "provider": provider.name,
+                            "query": f"id={anilist_id}",
+                            "title": detail.display_title(),
+                            "score": self._score(detail, strong_variants),
+                            "anilist_id": detail.anilist_id,
+                            "cover_found": bool(detail.cover_url),
+                        }],
+                        "errors": [
+                            {
+                                "provider": name,
+                                "category": "rate_limited" if error.status_code == 429
+                                else "temporarily_unavailable" if error.retryable
+                                else "provider_error",
+                            }
+                            for name, error in fallback_errors
+                        ],
+                        "providers_not_configured": [],
+                    }
                     return detail
                 break
         results = self.search(query, limit=10, force_refresh=force_refresh, aliases=aliases, expected_category=expected_category); errors = self.last_search_report.get("errors", [])
