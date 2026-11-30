@@ -23,3 +23,33 @@ build/
 # JavaScript dependencies and generated Vite bundle
 node_modules/
 src/animevault/ui/web/dist/
+
+# Local debugging and repair scripts
+/dbg_card*
+/fix_all_issues.py
+/fix_duplicate.py
+/fix_structure*.py
+/fix_undefined_helpers.py
+/integrate_liquid_bubble.py
+/liquid_bubble_topbar.py
+/test_bubble_topbar.py
+/verify_imports.py
+/exploration_summary.py
+/add_theme_support*.py
+
+# Generated reports
+/AUDIT_REPORT*
+/ANIMEVAULT_*_REPORT*
+/ANIMEVAULT_*_AUDIT*
+/ANIMEVAULT_*_VERIFICATION*
+/RECOMMENDATION_ENGINE_AUDIT*
+/literature_missing_covers_*
+
+# Local packaging and signing material
+/packaging/payload/
+/packaging/certificates/
+/packaging/*.cer
+/packaging/*.pfx
+
+# Preserve README
+!/README.md
