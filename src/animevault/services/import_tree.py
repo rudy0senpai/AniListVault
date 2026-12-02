@@ -87,8 +87,21 @@ class FetchScheduler:
             return
         workers = self.metadata_workers if kind == "metadata" else self.poster_workers
         max_retries = 2 if kind == "metadata" else 0
+        cancelled_before_start = object()
+
+        def guarded_task(node):
+            # A queued executor job may start just after another task finishes,
+            # before the coordinator has a chance to cancel its Future.
+            # Check the cancellation event inside the job before provider work.
+            if cancel_event is not None and cancel_event.is_set():
+                return cancelled_before_start
+            return task(node)
+
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix=f"av-{kind}") as pool:
-            pending = {pool.submit(task, node): (node, 0) for node in nodes}
+            pending = {
+                pool.submit(guarded_task, node): (node, 0)
+                for node in nodes
+            }
             while pending:
                 for future in as_completed(tuple(pending)):
                     node, attempt = pending.pop(future)
@@ -107,12 +120,17 @@ class FetchScheduler:
                             cancelled = cancel_event.wait(delay) if cancel_event else False
                             if not cancelled:
                                 node.state = NodeState.RUNNING
-                                pending[pool.submit(task, node)] = (node, attempt + 1)
+                                pending[pool.submit(guarded_task, node)] = (node, attempt + 1)
                                 continue
                             node.state = NodeState.CANCELLED
                         yield node, None, exc
                     else:
-                        yield node, result, None
+                        if result is cancelled_before_start:
+                            if isinstance(node, EntryNode):
+                                node.state = NodeState.CANCELLED
+                            yield node, None, None
+                        else:
+                            yield node, result, None
                     if cancel_event is not None and cancel_event.is_set():
                         for waiting in pending:
                             waiting.cancel()

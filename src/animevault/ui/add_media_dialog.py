@@ -74,6 +74,8 @@ class AddMediaDialog(QDialog):
         self._existing = existing
         self._literature = is_literature(category)
         self._result_item = None
+        self._search_worker = None
+        self._pending_done_code = None
 
         self.setWindowTitle(
             f"{'Edit' if existing else 'Add'} {CATEGORY_LABELS[category]}"
@@ -219,18 +221,34 @@ class AddMediaDialog(QDialog):
             worker = LiteratureSearchWorker(query, parent=self)
             worker.results_ready.connect(self._on_literature_results)
             worker.search_error.connect(self._on_search_error)
-            worker.finished.connect(lambda: self._search_button.setEnabled(True))
+            worker.finished.connect(self._on_search_worker_finished)
         else:
             worker = SearchWorker(query, parent=self)
             worker.results_ready.connect(self._on_anime_results)
             worker.search_error.connect(self._on_search_error)
-            worker.finished.connect(lambda: self._search_button.setEnabled(True))
+            worker.finished.connect(self._on_search_worker_finished)
         self._search_worker = worker
         worker.start()
 
     def _on_search_error(self, message: str) -> None:
         self._status_label.setText(f"Search failed: {message}")
         self._results.clear()
+
+    def _on_search_worker_finished(self) -> None:
+        """Join and release a completed search thread safely."""
+        worker = self._search_worker
+
+        if worker is not None:
+            worker.wait()
+            worker.deleteLater()
+            self._search_worker = None
+
+        self._search_button.setEnabled(True)
+
+        pending = self._pending_done_code
+        if pending is not None:
+            self._pending_done_code = None
+            super().done(pending)
 
     def _on_anime_results(self, results: list) -> None:
         self._results.clear()
@@ -430,6 +448,48 @@ class AddMediaDialog(QDialog):
         elif not self._literature and hasattr(item, "episodes"):
             self._episodes_spin.setValue(item.episodes or 0)
             self._episodes_watched_spin.setValue(item.episodes_watched or 0)
+
+    def accept(self) -> None:
+        self.done(QDialog.DialogCode.Accepted)
+
+    def reject(self) -> None:
+        self.done(QDialog.DialogCode.Rejected)
+
+    def done(self, result: int) -> None:
+        """Defer dialog completion until its search thread has stopped."""
+        worker = self._search_worker
+
+        if worker is not None and worker.isRunning():
+            self._pending_done_code = int(result)
+            self._search_button.setEnabled(False)
+            self._status_label.setText(
+                "Waiting for the active search to finish safely..."
+            )
+            return
+
+        self._pending_done_code = None
+
+        if worker is not None:
+            worker.wait()
+            worker.deleteLater()
+            self._search_worker = None
+
+        super().done(result)
+
+    def closeEvent(self, event) -> None:
+        """Ignore window close while a search thread is active."""
+        worker = self._search_worker
+
+        if worker is not None and worker.isRunning():
+            self._pending_done_code = int(QDialog.DialogCode.Rejected)
+            self._search_button.setEnabled(False)
+            self._status_label.setText(
+                "Finishing the active search safely..."
+            )
+            event.ignore()
+            return
+
+        super().closeEvent(event)
 
     @property
     def result_item(self):

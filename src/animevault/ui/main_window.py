@@ -93,6 +93,7 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(application_stylesheet())
 
         self._bulk_worker = None
+        self._shutdown_requested = False
         self._progress_dialog: Optional[QProgressDialog] = None
         self._failed_items: list = []
         self._last_enrichment_stats: dict = {}
@@ -244,9 +245,39 @@ class MainWindow(QMainWindow):
             background.setGeometry(self.centralWidget().rect())
 
     def closeEvent(self, event) -> None:  # noqa: N802
+        """Safely cancel enrichment before destroying the main window."""
+        worker = getattr(self, "_bulk_worker", None)
+
+        if worker is not None:
+            if worker.isRunning():
+                self._shutdown_requested = True
+
+                progress = getattr(self, "_progress_dialog", None)
+                if progress is not None:
+                    progress.setLabelText(
+                        "Cancellation requested. Waiting for active tasks "
+                        "to finish safely..."
+                    )
+                    progress.setCancelButton(None)
+
+                try:
+                    worker.cancel()
+                except Exception:
+                    logger.exception(
+                        "Could not cancel bulk worker during shutdown"
+                    )
+
+                event.ignore()
+                return
+
+            worker.wait()
+            worker.deleteLater()
+            self._bulk_worker = None
+
         background = getattr(self, "_background", None)
         if background is not None:
             background.shutdown()
+
         super().closeEvent(event)
 
     def _build_header(self) -> QWidget:
@@ -891,11 +922,28 @@ class MainWindow(QMainWindow):
             checkpoint_path=checkpoint,
             resume_from=checkpoint if not refresh_all else None,
         )
+        self._bulk_worker.finished.connect(self._on_bulk_worker_stopped)
         self._progress_dialog.canceled.connect(self._bulk_worker.cancel)
         self._bulk_worker.progress.connect(self._on_bulk_progress)
         self._bulk_worker.enrichment_finished.connect(self._on_bulk_finished)
         self._bulk_worker.poster_ready.connect(self._on_poster_ready)
         self._bulk_worker.start()
+
+    def _on_bulk_worker_stopped(self) -> None:
+        """Join and release the worker, then resume a deferred close."""
+        worker = self._bulk_worker
+
+        if worker is not None:
+            worker.wait()
+            worker.deleteLater()
+            self._bulk_worker = None
+
+        if self._progress_dialog is not None:
+            self._progress_dialog.close()
+            self._progress_dialog = None
+
+        if self._shutdown_requested:
+            QTimer.singleShot(0, self.close)
 
     def _on_bulk_progress(self, current, total, message, stats) -> None:
         if self._progress_dialog:
@@ -928,10 +976,20 @@ class MainWindow(QMainWindow):
             card.refresh_art(path)
 
     def _on_bulk_finished(self, stats) -> None:
-        if self._progress_dialog:
-            self._progress_dialog.close()
-        self.library_changed.emit()
         self._last_enrichment_stats = dict(stats)
+
+        if self._shutdown_requested:
+            logger.info(
+                "Enrichment finished during shutdown; "
+                "suppressing refresh and summary."
+            )
+            return
+
+        if self._progress_dialog is not None:
+            self._progress_dialog.close()
+            self._progress_dialog = None
+
+        self.library_changed.emit()
         failure_details = list(stats.get("failure_details", []))
         failed_ids = {
             row.get("item_id") for row in failure_details if row.get("item_id") is not None

@@ -23,16 +23,20 @@ class SearchWorker(QThread):
     def __init__(self, query: str, search_service=None, parent=None) -> None:
         super().__init__(parent)
         self._query = query.strip()
+        self._search_service = search_service
 
     def run(self) -> None:
         try:
             if not self._query:
                 self.results_ready.emit([])
                 return
-            # Import here so the module stays importable without network deps.
-            from animevault.services.search import SearchService
 
-            service = SearchService()
+            service = self._search_service
+            if service is None:
+                # Import here so the module stays importable without network deps.
+                from animevault.services.search import SearchService
+                service = SearchService()
+
             self.results_ready.emit(service.search(self._query))
         except Exception as exc:
             logger.exception("Anime search failed for %r", self._query)
@@ -45,18 +49,22 @@ class LiteratureSearchWorker(QThread):
     results_ready = Signal(list)
     search_error = Signal(str)
 
-    def __init__(self, query: str, parent=None) -> None:
+    def __init__(self, query: str, parent=None, *, search_service=None) -> None:
         super().__init__(parent)
         self._query = query.strip()
+        self._search_service = search_service
 
     def run(self) -> None:
         try:
             if not self._query:
                 self.results_ready.emit([])
                 return
-            from animevault.services.literature_search import LiteratureSearchService
 
-            service = LiteratureSearchService()
+            service = self._search_service
+            if service is None:
+                from animevault.services.literature_search import LiteratureSearchService
+                service = LiteratureSearchService()
+
             self.results_ready.emit(service.search(self._query))
         except Exception as exc:
             logger.exception("Literature search failed for %r", self._query)

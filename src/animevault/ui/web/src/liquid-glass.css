@@ -240,7 +240,6 @@
 .pill--tier-E { --tint: 170, 184, 198; color: #293744; background-color: rgba(203, 215, 224, .92); }
 .pill--tier-F { --tint: 208, 144, 166; color: #4b2030; background-color: rgba(235, 183, 198, .92); }
 .pill--rereading, .pill--reread { --tint: 155, 118, 220; color: #f0e5ff; }
-.card-shell { content-visibility: auto; contain-intrinsic-size: 200px; }
 
 .pill--fav { background: transparent; box-shadow: none; padding: 4px 4px; color: #ffd45c; text-shadow: 0 0 10px rgba(255, 200, 60, 0.6); }
 

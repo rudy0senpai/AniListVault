@@ -10,7 +10,12 @@ from __future__ import annotations
 import datetime
 import logging
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import (
+    ThreadPoolExecutor,
+    as_completed,
+    FIRST_COMPLETED,
+    wait,
+)
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event, local
@@ -251,6 +256,18 @@ class BulkEnrichmentWorker(QThread):
                 pending.append(node)
 
         poster_futures = {}
+        poster_cancelled = object()
+
+        def submit_poster(pool, poster_url):
+            def download_if_not_cancelled():
+                # The executor may start a queued future before the
+                # coordinator can cancel it. Check again inside the task.
+                if self._cancel_event.is_set():
+                    return poster_cancelled
+                return download_poster(poster_url)
+
+            return pool.submit(download_if_not_cancelled)
+
         dirty = []
         last_emit = time.monotonic()
 
@@ -293,7 +310,7 @@ class BulkEnrichmentWorker(QThread):
                 max_workers=self._scheduler.poster_workers, thread_name_prefix="av-poster"
             ) as poster_pool:
                 for node, item, poster_url in resume_posters:
-                    poster_futures[poster_pool.submit(download_poster, poster_url)] = node
+                    poster_futures[submit_poster(poster_pool, poster_url)] = node
                 for node, result, error in self._scheduler.map(
                     pending,
                     lambda entry: self._fetch_metadata(
@@ -340,7 +357,7 @@ class BulkEnrichmentWorker(QThread):
                             stats["metadata_completed"] += 1
                             poster_url = getattr(result, "poster_url", "") or getattr(result, "cover_url", "")
                             if poster_url and not any(getattr(item, "poster_path", "") or getattr(item, "cover_path", "") for item in related):
-                                poster_futures[poster_pool.submit(download_poster, poster_url)] = node
+                                poster_futures[submit_poster(poster_pool, poster_url)] = node
                             else:
                                 node.poster_state = NodeState.COMPLETED
                             if not any(id(item) in {id(x) for x in dirty} for item in related):
@@ -359,38 +376,73 @@ class BulkEnrichmentWorker(QThread):
                         self._save_checkpoint()
 
                 persist_batch(force=True)
-                for future in as_completed(poster_futures):
-                    node = poster_futures[future]
-                    try:
-                        local_path = future.result()
-                    except Exception as exc:
-                        local_path = None
-                        node.error = sanitize_error(exc)
-                    related = node_items[node.stable_id]
-                    if local_path:
-                        for item in related:
-                            if isinstance(item, Literature):
-                                item.cover_path = local_path
-                            else:
-                                item.poster_path = local_path
-                            item_nodes[id(item)] = node
-                            dirty.append(item)
-                            batch_nodes.add(item, node)
-                            item_id = getattr(item, "id", None)
-                            if item_id is not None:
-                                self.poster_ready.emit(int(item_id), str(local_path))
-                        stats["posters"] += 1
-                        node.poster_path = local_path
-                    node.poster_state = NodeState.COMPLETED if local_path else NodeState.FAILED
-                    if local_path:
-                        stats["poster_completed"] += 1
-                    else:
-                        stats["poster_failed"] += 1
-                        node.error = node.error or "Poster download failed or returned invalid image data"
-                        node.state = NodeState.FAILED
-                        for item in related:
-                            self._record_failure(stats, item, node, node.error, stage="poster")
-                    persist_batch()
+                pending_posters = set(poster_futures)
+                while pending_posters:
+                    # Cancel queued poster jobs promptly. Running downloads are
+                    # allowed to finish so their worker threads exit safely.
+                    if self._cancel_event.is_set():
+                        for pending_future in pending_posters:
+                            pending_future.cancel()
+
+                    completed, pending_posters = wait(
+                        pending_posters,
+                        timeout=0.1,
+                        return_when=FIRST_COMPLETED,
+                    )
+
+                    for future in completed:
+                        node = poster_futures[future]
+
+                        if future.cancelled():
+                            node.poster_state = NodeState.CANCELLED
+                            node.state = NodeState.CANCELLED
+                            continue
+
+                        try:
+                            local_path = future.result()
+                        except Exception as exc:
+                            local_path = None
+                            node.error = sanitize_error(exc)
+
+                        if local_path is poster_cancelled:
+                            node.poster_state = NodeState.CANCELLED
+                            node.state = NodeState.CANCELLED
+                            continue
+
+                        related = node_items[node.stable_id]
+                        if local_path:
+                            for item in related:
+                                if isinstance(item, Literature):
+                                    item.cover_path = local_path
+                                else:
+                                    item.poster_path = local_path
+                                item_nodes[id(item)] = node
+                                dirty.append(item)
+                                batch_nodes.add(item, node)
+                                item_id = getattr(item, "id", None)
+                                if item_id is not None:
+                                    self.poster_ready.emit(int(item_id), str(local_path))
+                            stats["posters"] += 1
+                            node.poster_path = local_path
+
+                        node.poster_state = (
+                            NodeState.COMPLETED if local_path else NodeState.FAILED
+                        )
+                        if local_path:
+                            stats["poster_completed"] += 1
+                        else:
+                            stats["poster_failed"] += 1
+                            node.error = (
+                                node.error
+                                or "Poster download failed or returned invalid image data"
+                            )
+                            node.state = NodeState.FAILED
+                            for item in related:
+                                self._record_failure(
+                                    stats, item, node, node.error, stage="poster"
+                                )
+                        persist_batch()
+
                 persist_batch(force=True)
         except Exception as exc:
             safe_error = sanitize_error(exc)

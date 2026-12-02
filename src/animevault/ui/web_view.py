@@ -199,28 +199,69 @@ class LibraryBridge(QObject):
         self._selection_mode = False
 
     def replace_library(self, records: list[Any]) -> None:
+        """Synchronize the visible library, using targeted updates when possible."""
+        previous_cards = {card["id"]: card for card in self._cards}
+        previous_order = [card["id"] for card in self._cards]
+
         new_records: dict[str, Any] = {}
         cards: list[dict[str, Any]] = []
         for record in records:
             card = to_card(record)
             cards.append(card)
             new_records[card["id"]] = record
+
+        new_order = [card["id"] for card in cards]
+
         self._records = new_records
         self._cards = cards
         self._selected.intersection_update(self._records)
         self._library_json = json.dumps(self._cards, ensure_ascii=False)
         self._owner._on_web_selection_changed(self.selected_records())
         self.selectionChanged.emit(len(self._selected))
-        self.libraryChanged.emit(json.dumps({"type": "reset", "items": self._cards}, ensure_ascii=False))
+
+        if previous_order != new_order:
+            # Membership or sort order changed. Keep Python's current
+            # category, filtering and sorting authoritative.
+            self.libraryChanged.emit(json.dumps(
+                {"type": "reset", "items": self._cards},
+                ensure_ascii=False,
+            ))
+        else:
+            # IDs and ordering are stable. Update only cards whose displayed
+            # fields changed so React can retain unaffected card nodes.
+            for card in cards:
+                if previous_cards.get(card["id"]) != card:
+                    self.libraryChanged.emit(json.dumps(
+                        {"type": "upsert", "item": card},
+                        ensure_ascii=False,
+                    ))
+
         self.dashboardChanged.emit()
 
     def update_record(self, record: Any) -> None:
-        card = to_card(record)
-        self._records[card["id"]] = record
-        self._cards = [card if item["id"] == card["id"] else item for item in self._cards]
-        self._library_json = json.dumps(self._cards, ensure_ascii=False)
-        self.libraryChanged.emit(json.dumps({"type": "upsert", "item": card}, ensure_ascii=False))
-        self.dashboardChanged.emit()
+        """Update one cached record without leaving stale category keys."""
+        records = list(self._records.values())
+        record_id = _value(record, "id")
+        matched = False
+
+        for index, current in enumerate(records):
+            same_record = current is record
+            same_database_row = (
+                record_id is not None
+                and type(current) is type(record)
+                and _value(current, "id") == record_id
+            )
+            if same_record or same_database_row:
+                records[index] = record
+                matched = True
+                break
+
+        if not matched:
+            records.append(record)
+
+        # Reuse the synchronization path so category changes and ordering
+        # changes cannot leave stale records or keys in the frontend.
+        self.replace_library(records)
 
     @Slot(str, result=str)
     def getDashboard(self, filters_json: str) -> str:

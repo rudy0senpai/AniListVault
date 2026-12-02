@@ -146,3 +146,77 @@ def test_bridge_pushes_poster_updates_incrementally(tmp_path):
     event = json.loads(events[-1])
     assert event["type"] == "upsert"
     assert event["item"]["cover"].startswith("file:/")
+
+def test_bridge_replace_library_uses_upsert_for_data_only_changes():
+    owner = FakeOwner()
+    bridge = LibraryBridge(owner)
+    first = Anime(id=41, title="First bridge item", episodes=12)
+    second = Anime(id=42, title="Second bridge item", episodes=24)
+    events = []
+    bridge.libraryChanged.connect(events.append)
+
+    bridge.replace_library([first, second])
+    assert json.loads(events[-1])["type"] == "reset"
+
+    events.clear()
+    first.title = "Updated first bridge item"
+    bridge.replace_library([first, second])
+
+    assert len(events) == 1
+    event = json.loads(events[0])
+    assert event["type"] == "upsert"
+    assert event["item"]["id"] == "anime:41"
+    assert event["item"]["title"] == "Updated first bridge item"
+
+    cached = json.loads(bridge.getLibrary())
+    assert [item["id"] for item in cached] == ["anime:41", "anime:42"]
+
+
+def test_bridge_replace_library_resets_when_membership_or_order_changes():
+    owner = FakeOwner()
+    bridge = LibraryBridge(owner)
+    first = Anime(id=51, title="First item")
+    second = Anime(id=52, title="Second item")
+    events = []
+    bridge.libraryChanged.connect(events.append)
+
+    bridge.replace_library([first, second])
+    events.clear()
+
+    bridge.replace_library([second, first])
+    assert json.loads(events[-1])["type"] == "reset"
+    assert [item["id"] for item in json.loads(bridge.getLibrary())] == [
+        "anime:52", "anime:51"
+    ]
+
+    events.clear()
+    bridge.replace_library([second])
+    assert json.loads(events[-1])["type"] == "reset"
+    assert [item["id"] for item in json.loads(bridge.getLibrary())] == [
+        "anime:52"
+    ]
+
+
+def test_bridge_update_record_rekeys_category_changes():
+    owner = FakeOwner()
+    bridge = LibraryBridge(owner)
+    record = Literature(
+        id=61,
+        title="Category-changing literature",
+        category="manga",
+        chapters=20,
+    )
+    events = []
+    bridge.libraryChanged.connect(events.append)
+
+    bridge.replace_library([record])
+    events.clear()
+
+    record.category = "manhwa"
+    bridge.update_record(record)
+
+    assert json.loads(events[-1])["type"] == "reset"
+    assert [item["id"] for item in json.loads(bridge.getLibrary())] == [
+        "manhwa:61"
+    ]
+    assert list(bridge._records) == ["manhwa:61"]

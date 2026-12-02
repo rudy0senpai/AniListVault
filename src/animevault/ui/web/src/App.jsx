@@ -1,5 +1,5 @@
 import { useLibrary as useBridgeLibrary } from "./bridge.js";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Dashboard from "./Dashboard.jsx";
 
 const statusClass = (status = "") => {
@@ -47,17 +47,85 @@ function useSpecular(tilt = false) {
 
 function Card({ item, bridge, onOpen, selectionMode, selected, onSelected, showProgress }) {
   const pointer = useSpecular(true);
+  const pointerStartRef = useRef(null);
+  const suppressClickRef = useRef(false);
+
+  const handlePointerDown = (event) => {
+    if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+
+    pointerStartRef.current = {
+      x: event.clientX,
+      y: event.clientY,
+      pointerId: event.pointerId,
+    };
+    suppressClickRef.current = false;
+
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is optional; the click guard still works without it.
+    }
+  };
+
+  const handlePointerMove = (event) => {
+    pointer.onPointerMove(event);
+
+    const start = pointerStartRef.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+
+    const distance = Math.hypot(
+      event.clientX - start.x,
+      event.clientY - start.y,
+    );
+
+    if (distance > 8) suppressClickRef.current = true;
+  };
+
+  const handlePointerUp = (event) => {
+    if (pointerStartRef.current?.pointerId === event.pointerId) {
+      pointerStartRef.current = null;
+    }
+  };
+
+  const handlePointerCancel = (event) => {
+    if (!pointerStartRef.current || pointerStartRef.current.pointerId === event.pointerId) {
+      pointerStartRef.current = null;
+      suppressClickRef.current = true;
+    }
+  };
+
+  const handleCardClick = (event) => {
+    // Keyboard-generated activation has detail === 0 and remains unaffected.
+    if (event.detail !== 0 && suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
+
+    suppressClickRef.current = false;
+
+    if (selectionMode) onSelected(item.id, !selected);
+    else onOpen(item);
+  };
   const total = Number.isFinite(Number(item.total)) && Number(item.total) > 0 ? Number(item.total) : null;
   const progress = Math.max(0, Number(item.progress) || 0);
   const percent = total ? Math.min(100, progress * 100 / total) : 0;
   const unit = item.unit === "chapters" ? "ch" : "ep";
   const summary = `${safeText(item.type)}${item.type ? " · " : ""}${total ? `${total} ${unit}` : `? ${unit}`}`;
-  return <article className="card-shell" style={{ contentVisibility: "auto", containIntrinsicSize: "200px" }}>
+  return <article className="card-shell">
     <div className={`glass av-card${selected ? " is-selected" : ""}`} role="button" tabIndex={0}
       aria-label={`${item.title}, ${item.status || ""}, ${progress} of ${total ?? "unknown"} ${item.unit || "episodes"}`}
-      onClick={() => selectionMode ? onSelected(item.id, !selected) : onOpen(item)}
-      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectionMode ? onSelected(item.id, !selected) : onOpen(item); } }}
-      {...pointer}>
+      onClick={handleCardClick}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          selectionMode ? onSelected(item.id, !selected) : onOpen(item);
+        }
+      }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+      onPointerLeave={pointer.onPointerLeave}>
       {selectionMode && <span className={`selection-mark${selected ? " checked" : ""}`}>{selected ? "✓" : ""}</span>}
       {item.cover ? <img className="av-poster" src={item.cover} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <div className="av-poster av-placeholder" aria-hidden="true">✧</div>}
       <div className="av-body">
