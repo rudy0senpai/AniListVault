@@ -80,6 +80,10 @@ from animevault.services.update_service import UpdateService, view_licenses
 from animevault.ui.settings_service import LocalizationService, SettingsService, Settings
 from animevault.ui.settings_panel import SettingsPanel
 from animevault.ui.liquid_bubble_topbar import LiquidBubbleTopBar
+from animevault.ui.frontend_diagnostics import (
+    frontend_build_info,
+    write_frontend_diagnostic,
+)
 
 #: Sort modes offered in the Sort control.
 SORT_OPTIONS = [
@@ -253,12 +257,19 @@ class MainWindow(QMainWindow):
                     from animevault.ui.web_view import LibraryBridge
                     self._shared_bridge = LibraryBridge(self)
                 self._web_view = AnimeWebView(self, bridge=self._shared_bridge, surface="library")
-                self._web_view.loadFinished.connect(self._apply_settings_to_library_web)
+                self._web_view.loadFinished.connect(self._on_library_web_load_finished)
                 self._library_surface.addWidget(self._web_view)
                 self._library_surface.setCurrentWidget(self._web_view)
             except Exception:
                 logger.exception("Glass library unavailable; using native card grid")
                 self._web_view = None
+        if self._web_view is None:
+            fallback_reason = (
+                "WebView bundle missing"
+                if not dev_url and not web_dist.is_file()
+                else "WebView initialization failed"
+            )
+            self._log_native_renderer(web_dist, fallback_reason)
         self._refresh_selection_toolbar()
         body.addWidget(self._library_surface, 1)
 
@@ -272,6 +283,42 @@ class MainWindow(QMainWindow):
         central.installEventFilter(self)
         # Overview has been removed from the visible library layout; its compact
         # summary values are now part of the shared header strip.
+
+    def _on_library_web_load_finished(self, loaded: bool) -> None:
+        if loaded:
+            self._apply_settings_to_library_web()
+            return
+        if self._web_view is None:
+            return
+        failed_view = self._web_view
+        self._library_surface.setCurrentWidget(self._grid)
+        self._web_view = None
+        failed_view.hide()
+        failed_view.deleteLater()
+        bundle = Path(__file__).parent / "web" / "dist" / "index.html"
+        self._log_native_renderer(bundle, "WebView page load failed")
+        self.refresh()
+
+    @staticmethod
+    def _log_native_renderer(bundle: Path, reason: str) -> None:
+        build_id = "unavailable"
+        build_timestamp = "unavailable"
+        if bundle.is_file():
+            try:
+                info = frontend_build_info(bundle)
+            except (OSError, UnicodeError):
+                logger.exception("Could not inspect failed frontend bundle: %s", bundle)
+            else:
+                build_id = str(info["build_id"])
+                build_timestamp = str(info["build_timestamp"])
+        message = (
+            "Frontend: Native Qt card grid; "
+            f"Loaded bundle: {bundle.resolve()}; "
+            f"Build identifier: {build_id}; "
+            f"Build timestamp: {build_timestamp}; "
+            f"Tier presentation: enabled (Qt fallback); Reason: {reason}"
+        )
+        write_frontend_diagnostic(message)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)

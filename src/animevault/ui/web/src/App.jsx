@@ -2,7 +2,12 @@ import { useLibrary as useBridgeLibrary } from "./bridge.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Dashboard from "./Dashboard.jsx";
 import { isRtlLocale, useLocalization } from "./localization";
-import { rarityClass, rarityEffectClass, rarityStyle } from "./rarityPresentation.js";
+import {
+  rarityClass,
+  rarityEffectClass,
+  rarityEmblem,
+  rarityStyle,
+} from "./rarityPresentation.js";
 
 const DEFAULT_CARD_EFFECTS = {
   holographic: true,
@@ -41,7 +46,14 @@ function localizedStatus(status, t) {
 function Pills({ item, t }) {
   return <div className="av-pills">
     {item.status && <span className={`pill ${statusClass(item.status)}`}>{localizedStatus(item.status, t)}</span>}
-    {item.tier && <span className={`pill pill--tier ${tierClass(item.tier)}`}>{item.tier}</span>}
+    {item.tier && <span
+      className={`pill pill--tier av-tier-badge ${tierClass(item.tier)} ${rarityClass(item.tier)} ${rarityEffectClass(item.tier)}`}
+      style={rarityStyle(item.tier)}
+      aria-label={`${t("Tier")} ${item.tier}`}
+    >
+      <span className="av-tier-emblem" aria-hidden="true">{rarityEmblem(item.tier)}</span>
+      <span className="av-tier-label">{item.tier}</span>
+    </span>}
     {item.favorite && <span className="pill pill--fav">★ {t("Favorite")}</span>}
   </div>;
 }
@@ -53,6 +65,14 @@ function useSpecular(tilt = false) {
       const el = e.currentTarget; const r = el.getBoundingClientRect();
       const x = e.clientX - r.left; const y = e.clientY - r.top;
       el.style.setProperty("--mx", `${x}px`); el.style.setProperty("--my", `${y}px`);
+      const poster = el.querySelector(".av-poster-wrap");
+      if (poster) {
+        const posterRect = poster.getBoundingClientRect();
+        const posterX = Math.max(0, Math.min(100, (e.clientX - posterRect.left) * 100 / posterRect.width));
+        const posterY = Math.max(0, Math.min(100, (e.clientY - posterRect.top) * 100 / posterRect.height));
+        el.style.setProperty("--poster-mx", `${posterX}%`);
+        el.style.setProperty("--poster-my", `${posterY}%`);
+      }
       if (tilt && r.width && r.height) {
         const px = x / r.width - 0.5; const py = y / r.height - 0.5;
         el.style.setProperty("--px", px.toFixed(3)); el.style.setProperty("--py", py.toFixed(3));
@@ -61,7 +81,7 @@ function useSpecular(tilt = false) {
     },
     onPointerLeave(e) {
       const el = e.currentTarget;
-      ["--mx", "--my", ...(tilt ? ["--px", "--py", "--rx", "--ry"] : [])]
+      ["--mx", "--my", "--poster-mx", "--poster-my", ...(tilt ? ["--px", "--py", "--rx", "--ry"] : [])]
         .forEach((key) => el.style.removeProperty(key));
     },
   };
@@ -146,7 +166,10 @@ function Card({ item, bridge, onOpen, selectionMode, selected, onSelected, showP
     "av-card",
     rarityClass(item.tier),
     rarityEffectClass(item.tier),
-    holographic ? "av-card--holo" : "av-card--no-holo",
+    holographic ? "av-card--holo" : "",
+    cardEffects.holographic ? "av-card--foil" : "",
+    !cardEffects.holographic ? "av-card--no-holo" : "",
+    !motionAllowed ? "av-card--motion-reduced" : "",
     tierRevealId === item.id ? "is-tier-revealing" : "",
     selected ? "is-selected" : "",
   ].filter(Boolean).join(" ");
@@ -169,7 +192,12 @@ function Card({ item, bridge, onOpen, selectionMode, selected, onSelected, showP
       onPointerLeave={holographic ? pointer.onPointerLeave : undefined}>
       <span className="av-holo" aria-hidden="true" />
       {selectionMode && <span className={`selection-mark${selected ? " checked" : ""}`}>{selected ? "✓" : ""}</span>}
-      {item.cover ? <img className="av-poster" src={item.cover} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <div className="av-poster av-placeholder" aria-hidden="true">✧</div>}
+      <div className="av-poster-wrap">
+        {item.cover
+          ? <img className="av-poster" src={item.cover} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+          : <div className="av-poster av-placeholder" aria-hidden="true">✧</div>}
+        <span className="av-poster-holo" aria-hidden="true" />
+      </div>
       <div className="av-body">
         <div className="av-title-row"><h3 className="av-title" title={item.title}>{item.title}</h3>
           {bridge && <button type="button" className="av-menu" aria-label={t("More options")} onClick={(e) => { e.stopPropagation(); bridge.showMenu(item.id); }}>⋮</button>}

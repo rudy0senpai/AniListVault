@@ -40,9 +40,37 @@ SUCCESS = "#a7e7b6"
 WARNING = "#f6db95"
 
 TIER_COLORS: dict[str, str] = {
-    "SSS": "#ffd98a", "SS": "#ffbd8f", "S": "#f7e7a5",
-    "A": "#aee7bd", "B": "#9ee8ef", "C": "#a6ccff",
-    "D": "#c9b5ff", "E": "#b6c0cc", "F": "#8d99ab",
+    "SSS": "#86efff", "SS": "#ef7ce0", "S": "#f7c34d",
+    "A": "#b37dff", "B": "#4bd8e8", "C": "#52a3ff",
+    "D": "#a3bfde", "E": "#69788c", "F": "#b9394f",
+}
+
+TIER_SECONDARY_COLORS: dict[str, str] = {
+    "SSS": "#ff8fe0", "SS": "#9972ff", "S": "#ffeca3",
+    "A": "#704ade", "B": "#3987ff", "C": "#3968e0",
+    "D": "#627fa4", "E": "#2d3849", "F": "#531325",
+}
+
+TIER_TERTIARY_COLORS: dict[str, str] = {
+    "SSS": "#ffde84", "SS": "#ff9acf", "S": "#b2701e",
+    "A": "#e4baff", "B": "#bbfffc", "C": "#addaff",
+    "D": "#eaf4ff", "E": "#a8b6c8", "F": "#ff7f88",
+}
+
+TIER_BADGE_TEXT: dict[str, str] = {
+    "SSS": "#081725", "SS": "#1d1029", "S": "#2b1b04",
+    "A": "#ffffff", "B": "#061a22", "C": "#07182a",
+    "D": "#101a25", "E": "#eef2f7", "F": "#fff1f4",
+}
+
+TIER_SYMBOLS: dict[str, str] = {
+    "SSS": "✦", "SS": "◈", "S": "★", "A": "✧", "B": "◆",
+    "C": "◇", "D": "▧", "E": "◉", "F": "⛧",
+}
+
+TIER_BORDER_ALPHA: dict[str, int] = {
+    "SSS": 255, "SS": 250, "S": 250, "A": 244, "B": 240,
+    "C": 235, "D": 224, "E": 188, "F": 194,
 }
 
 STATUS_COLORS: dict[str, tuple[str, str]] = {
@@ -246,6 +274,11 @@ def tier_color(tier: str | None) -> str:
     return TIER_COLORS.get((tier or "").upper(), TEXT_MUTED)
 
 
+def tier_secondary_color(tier: str | None) -> str:
+    """Return the secondary frame colour for a content tier."""
+    return TIER_SECONDARY_COLORS.get((tier or "").upper(), BORDER_GLASS)
+
+
 def status_colors(status: str) -> tuple[str, str]:
     """Return the (background, foreground) colour pair for a status."""
     return STATUS_COLORS.get(status, ("#1f2937", TEXT_SECONDARY))
@@ -259,10 +292,16 @@ def tier_badge_style(tier: str | None) -> str:
             f" color:{TEXT_MUTED}; border-radius:9px;"
             " padding:1px 8px; font-size: 10pt; font-weight:700;"
         )
-    c = tier_color(tier)
+    key = tier.strip().upper()
+    c = tier_color(key)
+    secondary = tier_secondary_color(key)
+    tertiary = TIER_TERTIARY_COLORS.get(key, BORDER_GLASS)
+    foreground = TIER_BADGE_TEXT.get(key, TEXT_PRIMARY)
     return (
-        f"background:{c}; color:{TEXT_ON_ACCENT}; border-radius:9px;"
-        "padding:1px 8px; font-size: 10pt; font-weight:700;"
+        f"background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {c},"
+        f"stop:0.56 {secondary},stop:1 {tertiary}); color:{foreground};"
+        f" border:1px solid {tertiary}; border-radius:9px;"
+        " padding:1px 8px; font-size:10pt; font-weight:700;"
     )
 
 

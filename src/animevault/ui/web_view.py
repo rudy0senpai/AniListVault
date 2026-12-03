@@ -14,6 +14,11 @@ from PySide6.QtWebEngineCore import QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QMenu, QMessageBox
 
+from animevault.ui.frontend_diagnostics import (
+    frontend_build_info,
+    write_frontend_diagnostic,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -650,6 +655,7 @@ class AnimeWebView(QWebEngineView):
         if bridge is None:
             bridge = LibraryBridge(owner)
         self.bridge = bridge
+        self._surface = surface
         if surface == "settings":
             self._validate_bridge_contract(self.bridge, self._SETTINGS_BRIDGE_SLOTS, self._SETTINGS_BRIDGE_SIGNALS)
         else:
@@ -663,6 +669,7 @@ class AnimeWebView(QWebEngineView):
         dev_url = os.environ.get("ANIMEVAULT_DEV_URL", "").strip()
         page = Path(__file__).parent / "web" / "dist" / "index.html"
         url = QUrl(dev_url) if dev_url else QUrl.fromLocalFile(str(page.resolve()))
+        self.loadFinished.connect(self._log_frontend_load_result)
         query = QUrlQuery(url)
         if surface != "library":
             query.addQueryItem("surface", surface)
@@ -670,6 +677,38 @@ class AnimeWebView(QWebEngineView):
             self.page().setBackgroundColor(QColor(0, 0, 0, 0))
             self.setStyleSheet("background: transparent;")
         self.setUrl(url)
+
+    def _log_frontend_load_result(self, loaded: bool) -> None:
+        if self._surface != "library":
+            return
+        if not loaded:
+            message = (
+                "Frontend: React/WebView failed to load; Loaded bundle: "
+                f"{self.url().toString()}; Tier presentation: unavailable"
+            )
+            logger.error(message)
+            write_frontend_diagnostic(message)
+            return
+        if os.environ.get("ANIMEVAULT_DEV_URL", "").strip():
+            write_frontend_diagnostic(
+                "Frontend: React/WebView; Loaded bundle: "
+                f"{self.url().toString()}; Build identifier: dev-server; "
+                "Build timestamp: provided by Vite; Tier presentation: source-enabled"
+            )
+            return
+        index_path = Path(__file__).parent / "web" / "dist" / "index.html"
+        try:
+            info = frontend_build_info(index_path)
+        except (OSError, UnicodeError):
+            logger.exception("Could not inspect the loaded WebView frontend bundle: %s", index_path)
+            return
+        write_frontend_diagnostic(
+            "Frontend: React/WebView; "
+            f"Loaded bundle: {info['path']}; "
+            f"Build identifier: {info['build_id']}; "
+            f"Build timestamp: {info['build_timestamp']}; "
+            f"Tier presentation: {'enabled' if info['tier_presentation'] else 'not detected'}"
+        )
 
     @classmethod
     def _validate_bridge_contract(cls, bridge: QObject, required_slots: list[str], required_signals: list[str]) -> None:

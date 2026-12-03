@@ -46,13 +46,15 @@ $specDir = Join-Path $workDir "spec"
 $entryPoint = Join-Path $root "src\animevault\cli.py"
 $iconPath = Join-Path $root "src\animevault\resources\media\app.ico"
 $mediaPath = Join-Path $root "src\animevault\resources\media"
+$webDistPath = Join-Path $root "src\animevault\ui\web\dist"
+$webIndexPath = Join-Path $webDistPath "index.html"
 $stagedExe = Join-Path $appDir "AnimeVault.exe"
 $portableExe = Join-Path $distDir "AnimeVault.exe"
 $stagedSetup = Join-Path $releaseDir "AnimeVault-Setup.exe"
 $portableSetup = Join-Path $distDir "AnimeVault-Setup.exe"
 $manifestPath = Join-Path $distDir "AnimeVault-build.json"
 
-foreach ($requiredPath in @($entryPoint, $iconPath, $mediaPath)) {
+foreach ($requiredPath in @($entryPoint, $iconPath, $mediaPath, $webIndexPath)) {
     if (-not (Test-Path -LiteralPath $requiredPath)) {
         throw "Required source/build input is missing: $requiredPath"
     }
@@ -137,6 +139,7 @@ Write-Host "==> PyInstaller $pyInstallerVersion; clean one-file build" -Foregrou
     --paths (Join-Path $root "src") `
     --icon $iconPath `
     --add-data "$mediaPath;src/animevault/resources/media" `
+    --add-data "$webDistPath;animevault\ui\web\dist" `
     --collect-all PySide6 `
     --hidden-import "PySide6.QtMultimedia" `
     --hidden-import "PySide6.QtMultimediaWidgets" `

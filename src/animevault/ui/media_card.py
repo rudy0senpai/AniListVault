@@ -288,10 +288,37 @@ class MediaCard(QFrame):
         status_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         badge_row.addWidget(status_badge)
 
-        tier_badge = QLabel(tier or "—")
-        tier_badge.setStyleSheet(tier_badge_style(tier))
-        tier_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        tier_badge.setMinimumWidth(26)
+        tier_key = (tier or "").strip().upper()
+        if tier_key in theme_tokens.TIER_COLORS:
+            tier_badge = QWidget()
+            tier_badge.setObjectName("tierBadge")
+            tier_badge.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            tier_badge.setStyleSheet(tier_badge_style(tier_key))
+            tier_badge_layout = QHBoxLayout(tier_badge)
+            tier_badge_layout.setContentsMargins(2, 1, 7, 1)
+            tier_badge_layout.setSpacing(3)
+
+            emblem = QLabel(theme_tokens.TIER_SYMBOLS[tier_key])
+            emblem.setObjectName("tierBadgeEmblem")
+            emblem.setStyleSheet(
+                f"background:transparent; color:{theme_tokens.TIER_BADGE_TEXT[tier_key]}; "
+                "border:none; padding:0;"
+            )
+            tier_badge_layout.addWidget(emblem)
+
+            tier_badge_label = QLabel(tier_key)
+            tier_badge_label.setObjectName("tierBadgeLabel")
+            tier_badge_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            tier_badge_label.setStyleSheet(
+                f"background:transparent; color:{theme_tokens.TIER_BADGE_TEXT[tier_key]}; "
+                "border:none; padding:0;"
+            )
+            tier_badge_layout.addWidget(tier_badge_label)
+        else:
+            tier_badge = QLabel(str(tier) if tier else "—")
+            tier_badge.setStyleSheet(tier_badge_style(tier))
+            tier_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            tier_badge.setMinimumWidth(26)
         if tier:
             tier_badge.setToolTip(f"Tier {tier}")
         else:
@@ -401,7 +428,9 @@ class MediaCard(QFrame):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         outer_rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        border_width = 2.0 if self._selected else 1.4
+        tier_key = (self._tier or "").strip().upper()
+        has_tier = tier_key in theme_tokens.TIER_COLORS
+        border_width = 2.8 if self._selected else 2.4 if has_tier else 1.4
         corner_radius = 14.0
 
         surface_color = QColor(
@@ -446,16 +475,38 @@ class MediaCard(QFrame):
             gradient.setColorAt(0.94, QColor(theme_tokens.ACCENT))
             gradient.setColorAt(1.0, QColor(theme_tokens.ACCENT_DIM))
         else:
-            gradient.setColorAt(0.0, QColor(BORDER_GLASS))
-            gradient.setColorAt(0.42, QColor(theme_tokens.BORDER))
-            gradient.setColorAt(0.80, QColor(BORDER_GLASS))
-            gradient.setColorAt(0.86, QColor(theme_tokens.ACCENT_VIOLET_DIM))
-            rarity = QColor(tier_color(self._tier))
-            rarity.setAlpha(210)
-            gradient.setColorAt(0.90, rarity)
-            gradient.setColorAt(0.94, QColor(theme_tokens.ACCENT))
-            gradient.setColorAt(1.0, QColor(BORDER_GLASS))
+            if has_tier:
+                rarity = QColor(tier_color(tier_key))
+                rarity.setAlpha(theme_tokens.TIER_BORDER_ALPHA[tier_key])
+                secondary = QColor(theme_tokens.tier_secondary_color(tier_key))
+                secondary.setAlpha(max(130, theme_tokens.TIER_BORDER_ALPHA[tier_key] - 34))
+                tertiary = QColor(theme_tokens.TIER_TERTIARY_COLORS[tier_key])
+                tertiary.setAlpha(theme_tokens.TIER_BORDER_ALPHA[tier_key])
+                gradient.setColorAt(0.0, rarity)
+                gradient.setColorAt(0.22, secondary)
+                gradient.setColorAt(0.47, tertiary)
+                gradient.setColorAt(0.72, secondary)
+                gradient.setColorAt(0.90, rarity)
+                gradient.setColorAt(1.0, secondary)
+            else:
+                gradient.setColorAt(0.0, QColor(BORDER_GLASS))
+                gradient.setColorAt(0.42, QColor(theme_tokens.BORDER))
+                gradient.setColorAt(0.80, QColor(BORDER_GLASS))
+                gradient.setColorAt(0.86, QColor(theme_tokens.ACCENT_VIOLET_DIM))
+                gradient.setColorAt(0.90, QColor(theme_tokens.TEXT_MUTED))
+                gradient.setColorAt(0.94, QColor(theme_tokens.ACCENT))
+                gradient.setColorAt(1.0, QColor(BORDER_GLASS))
         painter.fillPath(ring, gradient)
+        if has_tier:
+            inner_frame = QColor(theme_tokens.tier_secondary_color(tier_key))
+            inner_frame.setAlpha(88)
+            painter.setPen(QPen(inner_frame, 0.8))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(
+                inner_rect.adjusted(3.0, 3.0, -3.0, -3.0),
+                max(0.0, corner_radius - border_width - 3.0),
+                max(0.0, corner_radius - border_width - 3.0),
+            )
         if self._tier_reveal_progress > 0.0:
             painter.save()
             painter.setOpacity((1.0 - self._tier_reveal_progress) * 0.9)

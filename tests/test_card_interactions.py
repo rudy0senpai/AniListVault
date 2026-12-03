@@ -17,12 +17,16 @@ import pytest
 from PySide6.QtCore import QEventLoop, QPoint, QTimer, QUrl, Qt, Signal, Slot
 from PySide6.QtGui import QContextMenuEvent, QCursor, QRegion
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QMainWindow
+from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QWidget
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from animevault.models.anime import Anime
 from animevault.ui.card_factory import anime_card
+from animevault.ui.frontend_diagnostics import (
+    frontend_build_info,
+    write_frontend_diagnostic,
+)
 from animevault.ui.media_card import MediaCard
 from animevault.ui.web_view import LibraryBridge
 
@@ -188,6 +192,30 @@ def test_native_tier_effects_are_on_demand_and_respect_reduced_motion(
     card.close()
 
 
+def test_native_tier_badges_use_distinct_matching_palettes(qt_app):
+    from animevault.tiers import TIERS
+    from animevault.ui import theme as theme_tokens
+
+    colors = set()
+    for index, tier in enumerate(TIERS, start=1):
+        card = anime_card(Anime(id=20 + index, title=f"Tier card {tier}", tier=tier))
+        badge = card.findChild(QWidget, "tierBadge")
+        assert badge is not None
+        emblem = badge.findChild(QLabel, "tierBadgeEmblem")
+        tier_label = badge.findChild(QLabel, "tierBadgeLabel")
+        assert emblem is not None and tier_label is not None
+        style = badge.styleSheet().lower()
+        primary = theme_tokens.TIER_COLORS[tier].lower()
+        secondary = theme_tokens.TIER_SECONDARY_COLORS[tier].lower()
+        assert theme_tokens.TIER_SYMBOLS[tier] == emblem.text()
+        assert tier_label.text() == tier
+        assert primary in style
+        assert secondary in style
+        colors.add(primary)
+        card.close()
+    assert len(colors) == len(TIERS)
+
+
 def test_explicit_edit_requests_tier_effect_after_one_refresh(monkeypatch):
     from animevault.ui import main_window as main_window_module
     from animevault.ui.main_window import MainWindow
@@ -343,6 +371,57 @@ def _wait_for_cards(view, app, count=2):
             return
         QTest.qWait(50)
     pytest.fail("The React library did not render its test cards.")
+
+
+def test_frontend_build_diagnostic_identifies_rarity_bundle():
+    index = (
+        Path(__file__).parents[1]
+        / "src"
+        / "animevault"
+        / "ui"
+        / "web"
+        / "dist"
+        / "index.html"
+    )
+    if not index.is_file():
+        pytest.skip("The built WebView library bundle is unavailable.")
+
+    info = frontend_build_info(index)
+    assert info["path"] == str(index.resolve())
+    assert info["build_id"] != "assets-not-found"
+    assert info["tier_presentation"] is True
+
+
+def test_frontend_runtime_diagnostic_is_written_to_app_data(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    message = (
+        "Frontend: React/WebView; Loaded bundle: test/index.html; "
+        "Build identifier: test; Tier presentation: enabled"
+    )
+
+    write_frontend_diagnostic(message)
+
+    log_path = tmp_path / "AnimeVault" / "logs" / "frontend-startup.log"
+    assert log_path.read_text(encoding="utf-8").strip() == message
+
+
+def test_native_renderer_fallback_records_its_bundle_status(tmp_path, monkeypatch):
+    from animevault.ui.main_window import MainWindow
+
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    bundle = tmp_path / "missing" / "index.html"
+
+    MainWindow._log_native_renderer(bundle, "WebView bundle missing")
+
+    diagnostic = (
+        tmp_path
+        / "AnimeVault"
+        / "logs"
+        / "frontend-startup.log"
+    ).read_text(encoding="utf-8")
+    assert "Frontend: Native Qt card grid" in diagnostic
+    assert "Build identifier: unavailable" in diagnostic
+    assert "Tier presentation: enabled (Qt fallback)" in diagnostic
 
 
 def test_react_card_menu_pointer_and_context_events(qt_app):
@@ -527,6 +606,15 @@ def test_react_card_menu_pointer_and_context_events(qt_app):
     }))
     QTest.qWait(80)
     assert _run_javascript(view, "!!document.querySelector('.av-tier-evolution')") is False
+    _run_javascript(
+        view,
+        """window.dispatchEvent(new CustomEvent('animevault:settings-applied', {
+          detail: { cardEffects: {
+            holographic: true, tierReveal: true, tierEvolution: true, sound: false
+          } }
+        }))""",
+    )
+    QTest.qWait(50)
 
     from animevault.tiers import TIERS
 
@@ -550,17 +638,94 @@ def test_react_card_menu_pointer_and_context_events(qt_app):
     _wait_for_cards(view, qt_app, count=len(rarity_records))
     rarity_rows = json.loads(_run_javascript(
         view,
-        """JSON.stringify(Array.from(document.querySelectorAll('.av-card')).map(card => ({
-          id: card.dataset.recordId,
-          classes: card.className,
-          rgb: getComputedStyle(card).getPropertyValue('--rarity-rgb').trim()
-        })))""",
+        """JSON.stringify(Array.from(document.querySelectorAll('.av-card')).map(card => {
+          const badge = card.querySelector('.av-tier-badge');
+          return {
+            id: card.dataset.recordId,
+            classes: card.className,
+            framePointerEvents: getComputedStyle(card, '::before').pointerEvents,
+            holoPointerEvents: getComputedStyle(card.querySelector('.av-holo')).pointerEvents,
+            posterZ: getComputedStyle(card.querySelector('.av-poster-wrap')).zIndex,
+            posterImageZ: getComputedStyle(card.querySelector('.av-poster')).zIndex,
+            posterHoloZ: getComputedStyle(card.querySelector('.av-poster-holo')).zIndex,
+            posterHoloPointerEvents: getComputedStyle(card.querySelector('.av-poster-holo')).pointerEvents,
+            bodyZ: getComputedStyle(card.querySelector('.av-body')).zIndex,
+            rgb: getComputedStyle(card).getPropertyValue('--rarity-rgb').trim(),
+            secondaryRgb: getComputedStyle(card).getPropertyValue('--rarity-secondary-rgb').trim(),
+            borderColor: getComputedStyle(card).borderTopColor,
+            frameImage: getComputedStyle(card, '::before').backgroundImage,
+            foilImage: getComputedStyle(card.querySelector('.av-poster-holo')).backgroundImage,
+            foilOpacity: getComputedStyle(card.querySelector('.av-poster-holo')).opacity,
+            hoverFoil: getComputedStyle(card).getPropertyValue('--rarity-foil-hover').trim(),
+            badgeImage: badge ? getComputedStyle(badge).backgroundImage : 'none',
+            badgeColor: badge ? getComputedStyle(badge).color : 'none'
+          };
+        }))""",
     ))
     for index, tier in enumerate(TIERS, start=1):
         row = next(item for item in rarity_rows if item["id"] == f"anime:{index}")
         assert f"av-rarity--{tier}" in row["classes"]
         assert row["rgb"]
+        assert row["secondaryRgb"]
+        assert row["borderColor"] != "rgba(0, 0, 0, 0)"
+        assert row["frameImage"] != "none"
+        assert row["foilImage"] != "none"
+        assert row["badgeImage"] != "none"
+        assert row["badgeColor"] != "rgb(0, 0, 0)"
+        assert row["framePointerEvents"] == "none"
+        assert row["holoPointerEvents"] == "none"
+        assert row["posterHoloPointerEvents"] == "none"
+        assert row["posterZ"] == "4"
+        assert row["posterImageZ"] == "0"
+        assert row["posterHoloZ"] == "1"
+        assert row["bodyZ"] == "5"
     assert any("av-rarity--neutral" in row["classes"] for row in rarity_rows)
     assert len({row["rgb"] for row in rarity_rows[:-1]}) == len(TIERS) + 1
+    assigned_rows = [
+        row for row in rarity_rows
+        if row["id"] not in {f"anime:{len(TIERS) + 1}", f"anime:{len(TIERS) + 2}"}
+    ]
+    assert len({row["borderColor"] for row in assigned_rows}) == len(TIERS)
+    assert len({row["frameImage"] for row in assigned_rows}) == len(TIERS)
+    assert len({row["foilImage"] for row in assigned_rows}) == len(TIERS)
+    assert len({row["badgeImage"] for row in assigned_rows}) == len(TIERS)
+    assert len({row["foilOpacity"] for row in assigned_rows}) == len(TIERS)
+    assert all(float(row["hoverFoil"]) > float(row["foilOpacity"]) for row in assigned_rows)
+
+    pointer_result = _run_javascript(
+        view,
+        """(() => {
+          const card = document.querySelector('.av-card');
+          const rect = card.getBoundingClientRect();
+          card.dispatchEvent(new PointerEvent('pointermove', {
+            bubbles: true, pointerType: 'mouse', isPrimary: true,
+            clientX: rect.left + rect.width * 0.6,
+            clientY: rect.top + rect.height * 0.4
+          }));
+          return JSON.stringify({
+            x: card.style.getPropertyValue('--mx'),
+            posterX: card.style.getPropertyValue('--poster-mx')
+          });
+        })()""",
+    )
+    pointer_values = json.loads(pointer_result)
+    assert pointer_values["x"]
+    assert pointer_values["posterX"].endswith("%")
+    reset_values = _run_javascript(
+        view,
+        """(() => {
+          const card = document.querySelector('.av-card');
+          card.dispatchEvent(new PointerEvent('pointerout', {
+            bubbles: true, pointerType: 'mouse', relatedTarget: document.body
+          }));
+          return JSON.stringify({
+            posterX: card.style.getPropertyValue('--poster-mx'),
+            cardX: card.style.getPropertyValue('--mx')
+          });
+        })()""",
+    )
+    reset_values = json.loads(reset_values)
+    assert reset_values["posterX"] == ""
+    assert reset_values["cardX"] == ""
 
     view.close()
