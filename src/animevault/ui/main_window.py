@@ -16,12 +16,15 @@ from PySide6.QtCore import QSize, Qt, Signal, QSettings, QTimer, QUrl
 from PySide6.QtGui import QAction, QKeySequence, QShortcut, QColor, QDesktopServices
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
+    QAbstractButton,
+    QApplication,
     QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QInputDialog,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -40,17 +43,20 @@ from animevault.media_types import (
     MEDIA_MANGA,
     MEDIA_MANHWA,
     MEDIA_MANHUA,
+    normalize_category,
     type_options,
 )
 from animevault.models.anime import VALID_STATUSES, Anime
 from animevault.models.literature import Literature
-from animevault.tiers import TIERS
+from animevault.tiers import TIERS, normalize_tier
 from animevault.ui.card_factory import anime_card, literature_card
 from animevault.ui.card_grid import CardGrid
 from animevault.ui.media_card import MediaCard
 from animevault.ui.dashboard_analytics import SummaryKpiCard
 from animevault.ui.details_dialog import DetailsDialog
 from animevault.ui.add_media_dialog import AddMediaDialog
+from animevault.ui.bulk_edit_dialog import BulkEditDialog
+from animevault.ui.natural_search_bar import NaturalSearchBar
 
 from animevault.ui.video_background import DEFAULT_OPACITY as BACKGROUND_OPACITY
 from animevault.ui.video_background import VideoBackground
@@ -60,10 +66,18 @@ from animevault.ui.scroll_animation import ScrollRevealArea
 
 # Services
 from animevault.services.backup_service import backup_database, purge_old_backups
+from animevault.services.bulk_edit_service import apply_bulk_edit
+from animevault.services.natural_language_search import (
+    NaturalSearchPlan,
+    NaturalSearchResults,
+    execute_natural_query,
+    parse_natural_query,
+    update_condition_value,
+)
 from animevault.services.cache_service import CacheService
 from animevault.services.notification_service import NotificationService
 from animevault.services.update_service import UpdateService, view_licenses
-from animevault.ui.settings_service import SettingsService, Settings
+from animevault.ui.settings_service import LocalizationService, SettingsService, Settings
 from animevault.ui.settings_panel import SettingsPanel
 from animevault.ui.liquid_bubble_topbar import LiquidBubbleTopBar
 
@@ -100,12 +114,20 @@ class MainWindow(QMainWindow):
 
         self._category = MEDIA_ANIME
         self._search_text = ""
+        self._search_mode = "standard"
+        self._natural_search_plan: NaturalSearchPlan | None = None
+        self._natural_search_results: NaturalSearchResults | None = None
+        self._dashboard_filters: dict | None = None
+        self._dashboard_ranking = "title_asc"
+        self._media_cache: tuple[list, list] | None = None
         self._filter_status = "All"
         self._filter_type = "All"
         self._filter_tier = "all"
         self._sort_mode = "title"
         self._select_mode = False
         self._settings = QSettings("AnimeVault", "AnimeVault")
+        weekend_budget = float(self._settings.value("search/weekend_hours", 0.0, type=float))
+        self._weekend_hours = weekend_budget if weekend_budget > 0 else None
         self._cache_service = CacheService()
         self._notification_service = NotificationService()
         self._backup_timer = QTimer(self)
@@ -122,6 +144,7 @@ class MainWindow(QMainWindow):
             "animations": self._saved_settings.animations,
             "reduce": self._saved_settings.reduce,
         }
+        self._card_effects_preferences = dict(self._saved_settings.cardEffects)
         self._library_preferences = dict(self._saved_settings.library)
         self._glass_cards_enabled = self._settings.value("ui/glass_cards", True, type=bool)
         if os.environ.get("ANIMEVAULT_GLASS_CARDS", "").strip() in {"0", "false", "off"}:
@@ -130,6 +153,8 @@ class MainWindow(QMainWindow):
         self._web_view = None
         self._menu_web_view = None
         self._navbar_web_view = None
+        self._native_selection_toolbar = None
+        self._selection_count_label = None
         self._topbar_available = False
         self._shared_bridge = None
         self._web_view_class = None
@@ -159,6 +184,7 @@ class MainWindow(QMainWindow):
         self._background.set_effects_reduced(reduce_effects())
         self._set_liquid_glass(liquid_glass())
 
+        self.library_changed.connect(self._invalidate_media_cache)
         self.library_changed.connect(self.refresh)
         self.refresh()
 
@@ -194,6 +220,14 @@ class MainWindow(QMainWindow):
         outer.addWidget(navbar)
         outer.addWidget(header)
         outer.addWidget(toolbar)
+        self._native_selection_toolbar = self._build_native_selection_toolbar()
+        self._native_selection_toolbar.setVisible(False)
+        outer.addWidget(self._native_selection_toolbar)
+        self._natural_search_bar = NaturalSearchBar(central)
+        self._natural_search_bar.condition_removed.connect(self._remove_natural_condition)
+        self._natural_search_bar.condition_edit_requested.connect(self._edit_natural_condition)
+        self._natural_search_bar.weekend_hours_changed.connect(self._set_weekend_hours)
+        outer.addWidget(self._natural_search_bar)
 
         # The single embedded React surface hosts both Library and Dashboard.
         self._stack = QStackedWidget()
@@ -225,6 +259,7 @@ class MainWindow(QMainWindow):
             except Exception:
                 logger.exception("Glass library unavailable; using native card grid")
                 self._web_view = None
+        self._refresh_selection_toolbar()
         body.addWidget(self._library_surface, 1)
 
         self._stack.addWidget(library_page)  # page 0
@@ -318,12 +353,13 @@ class MainWindow(QMainWindow):
         self._sort_combo = topbar.sort_combo
         self._delete_button = topbar.delete_button
         self._retry_failed_button = topbar.retry_button
-        self._select_button = None
+        self._select_button = topbar.select_button
 
         topbar.recommendations_requested.connect(self._show_recommendations)
         topbar.dashboard_requested.connect(self._show_dashboard)
         topbar.add_requested.connect(self._on_add)
         topbar.delete_requested.connect(self._on_delete_selected)
+        topbar.selection_mode_requested.connect(self._on_select_toggled)
         topbar.fetch_missing_requested.connect(lambda: self._on_bulk_enrich(False))
         topbar.retry_failed_requested.connect(self._retry_failed_enrichment)
 
@@ -353,6 +389,9 @@ class MainWindow(QMainWindow):
         topbar.tools_action.connect(handle_tool_action)
 
         topbar.search_changed.connect(self._on_search_changed)
+        topbar.search_submitted.connect(self._on_natural_search_submitted)
+        topbar.search_cleared.connect(self._on_search_cleared)
+        topbar.search_mode_changed.connect(self._on_search_mode_changed)
         topbar.tier_changed.connect(self._on_filter_tier_changed)
         topbar.status_changed.connect(self._on_filter_status_changed)
         topbar.media_format_changed.connect(self._on_filter_type_changed)
@@ -361,6 +400,39 @@ class MainWindow(QMainWindow):
         )
         topbar.set_category(self._category)
         return topbar
+
+    def _build_native_selection_toolbar(self) -> QWidget:
+        toolbar = QWidget()
+        toolbar.setObjectName("selectionToolbar")
+        toolbar.setStyleSheet(
+            "QWidget#selectionToolbar { background: rgba(25, 31, 46, 225); "
+            "border-bottom: 1px solid rgba(255,255,255,35); }"
+        )
+        row = QHBoxLayout(toolbar)
+        row.setContentsMargins(16, 5, 16, 5)
+        row.setSpacing(7)
+        self._selection_count_label = QLabel("Selection mode: ON · Selected: 0")
+        row.addWidget(self._selection_count_label)
+        row.addStretch(1)
+
+        self._select_all_button = QPushButton("Select All")
+        self._select_all_button.clicked.connect(self._select_all_displayed)
+        row.addWidget(self._select_all_button)
+        self._clear_selection_button = QPushButton("Clear Selection")
+        self._clear_selection_button.clicked.connect(self._clear_selection)
+        row.addWidget(self._clear_selection_button)
+        self._bulk_edit_button = QPushButton("Bulk Edit")
+        self._bulk_edit_button.setEnabled(False)
+        self._bulk_edit_button.clicked.connect(self._on_bulk_edit_selected)
+        row.addWidget(self._bulk_edit_button)
+        self._selection_delete_button = QPushButton("Delete Selected")
+        self._selection_delete_button.setEnabled(False)
+        self._selection_delete_button.clicked.connect(self._on_delete_selected)
+        row.addWidget(self._selection_delete_button)
+        cancel = QPushButton("Cancel Selection")
+        cancel.clicked.connect(lambda: self._on_select_toggled(False))
+        row.addWidget(cancel)
+        return toolbar
 
     def _build_navbar(self) -> QWidget:
         # Category navigation is owned by the existing native MainWindow header.
@@ -506,8 +578,16 @@ class MainWindow(QMainWindow):
             # The sorted/filtered models come from Python; React is display-only.
             self._web_view.bridge.replace_library([card.item for card in cards])
             self._delete_button.setEnabled(bool(self._web_selected))
+            self._refresh_selection_toolbar()
             return
         for card in cards:
+            card.set_effects_reduced(
+                self._appearance_preferences.get("reduce", False)
+                or not self._appearance_preferences.get("animations", True)
+            )
+            card.set_holographic_enabled(
+                self._card_effects_preferences.get("holographic", True)
+            )
             card.details_requested.connect(self._on_details)
             card.edit_requested.connect(self._on_edit)
             card.refresh_requested.connect(self._on_refresh_one)
@@ -515,6 +595,7 @@ class MainWindow(QMainWindow):
             card.selection_changed.connect(self._on_card_selected)
             card.set_select_mode(self._select_mode)
         self._grid.set_cards(cards)
+        self._refresh_selection_toolbar()
 
     def _on_web_selection_mode_changed(self, enabled: bool) -> None:
         self._select_mode = bool(enabled)
@@ -526,22 +607,66 @@ class MainWindow(QMainWindow):
             button.blockSignals(previous)
         for card in getattr(self._grid, "cards", []):
             card.set_select_mode(self._select_mode)
+        self._refresh_selection_toolbar()
 
     def _on_web_selection_changed(self, selected: list) -> None:
         self._web_selected = list(selected)
         self._delete_button.setEnabled(bool(self._web_selected))
+        self._refresh_selection_toolbar()
 
     def _on_card_selected(self, _item, _selected) -> None:
         """Enable the toolbar Delete button once anything is selected."""
-        self._delete_button.setEnabled(
-            any(c.is_selected() for c in self._grid.cards)
-        )
+        selected = any(c.is_selected() for c in self._grid.cards)
+        self._delete_button.setEnabled(selected)
+        self._refresh_selection_toolbar()
+
+    def _selected_records(self) -> list:
+        if self._web_view is not None:
+            return list(self._web_selected)
+        return [card.item for card in self._grid.cards if card.is_selected()]
+
+    def _refresh_selection_toolbar(self) -> None:
+        toolbar = getattr(self, "_native_selection_toolbar", None)
+        if toolbar is None:
+            return
+        is_native = getattr(self, "_web_view", None) is None
+        toolbar.setVisible(is_native and self._select_mode)
+        selected_count = len(self._selected_records()) if hasattr(self, "_grid") else 0
+        label = getattr(self, "_selection_count_label", None)
+        if label is not None:
+            label.setText(f"Selection mode: ON · Selected: {selected_count}")
+        bulk_button = getattr(self, "_bulk_edit_button", None)
+        delete_button = getattr(self, "_selection_delete_button", None)
+        if bulk_button is not None:
+            bulk_button.setEnabled(selected_count > 0)
+        if delete_button is not None:
+            delete_button.setEnabled(selected_count > 0)
+
+    def _select_all_displayed(self) -> None:
+        if self._web_view is not None:
+            record_keys = [
+                card["id"] for card in json.loads(self._web_view.bridge.getLibrary())
+            ]
+            self._web_view.bridge.setSelectedMany(json.dumps(record_keys), True)
+            return
+        for card in self._grid.cards:
+            card.set_selected(True)
+        self._refresh_selection_toolbar()
+
+    def _clear_selection(self) -> None:
+        if self._web_view is not None:
+            self._web_view.bridge.clearSelected()
+            return
+        for card in self._grid.cards:
+            card.set_selected(False)
+        self._refresh_selection_toolbar()
 
     # ── State changes ──────────────────────────────────────────────
 
     def _on_category_changed(self, category: str) -> None:
-        if category == self._category:
+        if category == self._category and self._dashboard_filters is None:
             return
+        self._clear_dashboard_query()
         self._category = category
         for cat, button in self._nav_buttons.items():
             button.setChecked(cat == category)
@@ -558,18 +683,112 @@ class MainWindow(QMainWindow):
         self.refresh()
 
     def _on_search_changed(self, text: str) -> None:
+        if self._search_mode != "standard":
+            return
+        self._clear_dashboard_query()
         self._search_text = text
         self.refresh()
 
+    def _on_search_mode_changed(self, mode: str) -> None:
+        self._clear_dashboard_query()
+        self._search_mode = "natural" if mode == "natural" else "standard"
+        self._natural_search_plan = None
+        self._natural_search_results = None
+        if self._search_mode == "standard":
+            self._search_text = self._search_field.text()
+        self.refresh()
+
+    def _on_natural_search_submitted(self, query: str) -> None:
+        if self._search_mode != "natural":
+            return
+        if not query.strip():
+            self._on_search_cleared()
+            return
+        self._search_text = query.strip()
+        self._natural_search_plan = parse_natural_query(
+            self._search_text,
+            default_category=self._category,
+            weekend_hours=self._weekend_hours,
+        )
+        self.refresh()
+
+    def _on_search_cleared(self) -> None:
+        if self._search_mode != "natural":
+            return
+        self._search_text = ""
+        self._natural_search_plan = None
+        self._natural_search_results = None
+        self.refresh()
+
+    def _remove_natural_condition(self, index: int) -> None:
+        plan = self._natural_search_plan
+        if plan is None or not 0 <= index < len(plan.conditions):
+            return
+        removed = plan.conditions.pop(index)
+        if removed.field == "similarity":
+            plan.intent = "filter"
+            plan.reference_title = None
+        plan.errors.clear()
+        plan.warnings.clear()
+        self.refresh()
+
+    def _edit_natural_condition(self, index: int) -> None:
+        plan = self._natural_search_plan
+        if plan is None or not 0 <= index < len(plan.conditions):
+            return
+        condition = plan.conditions[index]
+        if condition.field == "similarity":
+            current_value = str(condition.value)
+        elif isinstance(condition.value, (tuple, list)):
+            current_value = ", ".join(map(str, condition.value))
+        else:
+            current_value = str(condition.value)
+        value, accepted = QInputDialog.getText(
+            self,
+            "Edit Search Condition",
+            f"{condition.label}:",
+            text=current_value,
+        )
+        if not accepted:
+            return
+        try:
+            if condition.field == "similarity":
+                reference = value.strip()
+                if not reference:
+                    raise ValueError("A reference title is required.")
+                plan.reference_title = reference
+                from dataclasses import replace
+
+                plan.conditions[index] = replace(condition, value=reference)
+            else:
+                update_condition_value(plan, index, value)
+        except (ValueError, TypeError) as exc:
+            QMessageBox.warning(self, "Invalid Search Condition", str(exc))
+            return
+        self.refresh()
+
+    def _set_weekend_hours(self, hours: float) -> None:
+        self._weekend_hours = float(hours) if hours > 0 else None
+        self._settings.setValue("search/weekend_hours", float(hours))
+        if self._natural_search_plan is not None and self._natural_search_plan.intent == "weekend":
+            self._natural_search_plan.weekend_hours = self._weekend_hours
+            self.refresh()
+
+    def _invalidate_media_cache(self) -> None:
+        self._media_cache = None
+
     def _on_filter_tier_changed(self, text: str) -> None:
+        self._clear_dashboard_query()
         self._filter_tier = "all" if text == "All" else text
         self.refresh()
 
     def _on_filter_status_changed(self, text: str) -> None:
+        self._clear_dashboard_query()
         self._filter_status = text
         self.refresh()
 
     def _on_filter_type_changed(self, text: str) -> None:
+        self._clear_dashboard_query()
         self._filter_type = text
         self.refresh()
 
@@ -582,71 +801,116 @@ class MainWindow(QMainWindow):
         self._search_field.selectAll()
 
     def _on_select_toggled(self, enabled: bool) -> None:
-        self._select_mode = enabled
+        self._select_mode = bool(enabled)
+        topbar = getattr(self, "_topbar", None)
+        if topbar is not None:
+            topbar.set_selection_mode(self._select_mode)
         if self._web_view is not None:
-            self._web_selected = []
-            self._web_view.bridge.setSelectionMode(enabled)
+            self._web_view.bridge.setSelectionMode(self._select_mode)
             self._delete_button.setEnabled(False)
-            if self._select_button is not None:
-                self._select_button.setText("✓  Selecting" if enabled else "✓  Select")
+            self._refresh_selection_toolbar()
             return
         for card in self._grid.cards:
-            card.set_select_mode(enabled)
-            if not enabled:
+            card.set_select_mode(self._select_mode)
+            if not self._select_mode:
                 card.set_selected(False)
         self._delete_button.setEnabled(
-            enabled and any(c.is_selected() for c in self._grid.cards)
+            self._select_mode and any(c.is_selected() for c in self._grid.cards)
         )
-        if self._select_button is not None:
-            self._select_button.setText("✓  Selecting" if enabled else "✓  Select")
+        self._refresh_selection_toolbar()
 
     # ── Data loading ───────────────────────────────────────────────
 
     def _load_items(self) -> tuple[list, list]:
         """Return (items for current category, all anime, all literature)."""
-        animes = Anime.all()
-        literature = Literature.all()
+        if self._media_cache is None:
+            self._media_cache = (Anime.all(), Literature.all())
+        animes, literature = self._media_cache
+        animes = list(animes)
+        literature = list(literature)
 
-        if self._category == MEDIA_ANIME:
-            items: list = list(animes)
+        if self._dashboard_filters is not None:
+            from animevault.ui.dashboard_stats import filter_dashboard_records
+            from animevault.ui.web_view import dashboard_records
+
+            all_records = [*animes, *literature]
+            matching_ids = {
+                row["id"]
+                for row in filter_dashboard_records(
+                    dashboard_records(all_records),
+                    self._dashboard_filters,
+                )
+            }
+            items = [
+                item for item in all_records
+                if f"{'anime' if isinstance(item, Anime) else item.category}:{item.id}" in matching_ids
+            ]
+            self._natural_search_results = None
+        elif self._search_mode == "natural" and self._natural_search_plan is not None:
+            all_records = [*animes, *literature]
+            self._natural_search_results = execute_natural_query(
+                all_records,
+                self._natural_search_plan,
+                weekend_hours=self._weekend_hours,
+            )
+            items = list(self._natural_search_results.items)
+        elif self._category == MEDIA_ANIME:
+            self._natural_search_results = None
+            items = list(animes)
         else:
+            self._natural_search_results = None
             items = [
                 item for item in literature if item.category == self._category
             ]
 
-        query = self._search_text.strip().casefold()
-        if query:
-            items = [
-                i for i in items
-                if query in i.title.casefold()
-                or query in (getattr(i, "title_ja", "") or "").casefold()
-                or query in (getattr(i, "title_native", "") or "").casefold()
-            ]
-
-        if self._filter_status != "All":
-            items = [i for i in items if i.status == self._filter_status]
-
-        if self._filter_tier != "all":
-            if self._filter_tier == "Unassigned":
-                items = [i for i in items if not i.tier]
-            else:
-                items = [i for i in items if i.tier == self._filter_tier]
-
-        if self._filter_type != "All":
-            wanted = self._filter_type
-            if self._category == MEDIA_ANIME:
+        if self._dashboard_filters is None:
+            query = self._search_text.strip().casefold()
+            if self._search_mode == "standard" and query:
                 items = [
                     i for i in items
-                    if (getattr(i, "media_type", "") or "").upper() == wanted.upper()
-                ]
-            else:
-                items = [
-                    i for i in items
-                    if (getattr(i, "format", "") or "").upper() == wanted.upper()
-                    or getattr(i, "category", "") == wanted.lower()
+                    if query in i.title.casefold()
+                    or query in (getattr(i, "title_ja", "") or "").casefold()
+                    or query in (getattr(i, "title_native", "") or "").casefold()
                 ]
 
-        items = self._sort_items(items)
+            if self._filter_status != "All":
+                items = [i for i in items if i.status == self._filter_status]
+
+            if self._filter_tier != "all":
+                if self._filter_tier == "Unassigned":
+                    items = [i for i in items if not i.tier]
+                else:
+                    items = [i for i in items if i.tier == self._filter_tier]
+
+            if self._filter_type != "All":
+                wanted = self._filter_type
+                items = [
+                    item for item in items
+                    if (
+                        (getattr(item, "media_type", "") or "").upper() == wanted.upper()
+                        if isinstance(item, Anime)
+                        else (getattr(item, "format", "") or "").upper() == wanted.upper()
+                        or getattr(item, "category", "") == wanted.lower()
+                    )
+                ]
+
+        if not (
+            self._search_mode == "natural"
+            and self._natural_search_plan is not None
+            and self._natural_search_plan.sort_field is not None
+        ):
+            items = self._sort_items(items)
+        if self._natural_search_results is not None:
+            self._natural_search_results.items = list(items)
+            visible_keys = {
+                f"{'anime' if isinstance(item, Anime) else item.category}:{item.id}"
+                for item in items
+            }
+            self._natural_search_results.explanations = {
+                key: value
+                for key, value in self._natural_search_results.explanations.items()
+                if key in visible_keys
+            }
         return items, animes, literature
 
     def _sort_items(self, items: list) -> list:
@@ -675,8 +939,18 @@ class MainWindow(QMainWindow):
                 watched = getattr(i, "episodes_watched", None)
                 if watched is None:
                     watched = getattr(i, "chapters_read", 0)
-                return (-((watched or 0) / total if total else 0), i.title.casefold())
+                ratio = min(watched or 0, total) / total if total else None
+                return (ratio is None, -(ratio or 0), i.title.casefold())
             return sorted(items, key=_progress)
+        if mode == "progress_asc":
+            def _progress_ascending(i):
+                total = getattr(i, "episodes", None) or getattr(i, "chapters", 0)
+                watched = getattr(i, "episodes_watched", None)
+                if watched is None:
+                    watched = getattr(i, "chapters_read", 0)
+                ratio = min(watched or 0, total) / total if total else None
+                return (ratio is None, ratio or 0, i.title.casefold())
+            return sorted(items, key=_progress_ascending)
         if mode == "episodes":
             def _count(i):
                 total = getattr(i, "episodes", None)
@@ -684,6 +958,25 @@ class MainWindow(QMainWindow):
                     total = getattr(i, "chapters", 0)
                 return (-(total or 0), i.title.casefold())
             return sorted(items, key=_count)
+        if mode == "episodes_asc":
+            def _count_ascending(i):
+                total = getattr(i, "episodes", None)
+                if total is None:
+                    total = getattr(i, "chapters", 0)
+                return (total or 0, i.title.casefold())
+            return sorted(items, key=_count_ascending)
+        if mode == "recent_activity":
+            return sorted(items, key=lambda item: max(
+                str(getattr(item, field, "") or "")
+                for field in ("first_watched", "last_watched", "completed_date", "first_read", "last_read")
+            ), reverse=True)
+        if mode in {"score_desc", "score_asc"}:
+            reverse = mode == "score_desc"
+            return sorted(items, key=lambda item: (
+                getattr(item, "score", None) in (None, 0),
+                -(getattr(item, "score", 0) or 0) if reverse else (getattr(item, "score", 0) or 0),
+                item.title.casefold(),
+            ))
         return sorted(items, key=lambda i: i.title.casefold())
 
     def refresh(self) -> None:
@@ -703,6 +996,18 @@ class MainWindow(QMainWindow):
 
         if self._dashboard is not None:
             self._dashboard.refresh(animes, literature)
+        language = getattr(getattr(self, "_saved_settings", None), "language", {}).get("lang", "en")
+        catalog = LocalizationService.get_catalog(language)
+        if self._search_mode == "natural":
+            self._natural_search_bar.set_search_state(
+                self._natural_search_plan,
+                self._natural_search_results,
+                catalog=catalog,
+                weekend_hours=self._weekend_hours,
+            )
+        else:
+            self._natural_search_bar.set_search_state(None, None, catalog=catalog)
+        self._apply_native_localization()
 
     def _update_header_summary(self, animes, literature) -> None:
         # Populate KPI values from real model records on every refresh.
@@ -722,16 +1027,128 @@ class MainWindow(QMainWindow):
 
     def _on_add(self) -> None:
         dialog = AddMediaDialog(self._category, self)
+        self._apply_native_localization(dialog)
         if dialog.exec() == AddMediaDialog.DialogCode.Accepted:
             self.library_changed.emit()
+            for item in getattr(dialog, "result_items", []):
+                self._notify_tier_evolution(item, None, getattr(item, "tier", None))
+
+    def _on_bulk_edit_selected(self) -> None:
+        selected = self._selected_records()
+        if not selected:
+            return
+
+        dialog = BulkEditDialog(selected, self)
+        self._apply_native_localization(dialog)
+        if dialog.exec() != BulkEditDialog.DialogCode.Accepted:
+            return
+
+        confirmation = QMessageBox.question(
+            self,
+            "Confirm Bulk Edit",
+            f"Set {dialog.property_name.replace('_', ' ').title()} to "
+            f'"{dialog.value_combo.currentText()}" for {len(selected)} selected items?\n\n'
+            f"{dialog.category_summary}\n\n"
+            "Only status will change; progress and other personal data will be preserved.",
+            QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Yes,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if confirmation != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            result = apply_bulk_edit(selected, dialog.property_name, dialog.value)
+        except Exception as exc:
+            logger.exception("Could not apply bulk edit")
+            QMessageBox.critical(
+                self,
+                "Bulk Edit Failed",
+                f"Could not apply the requested update.\n\n{type(exc).__name__}: {exc}",
+            )
+            return
+
+        scroll_bar = None
+        previous_scroll = 0
+        if self._web_view is None:
+            scroll_bar = self._grid.verticalScrollBar()
+            previous_scroll = scroll_bar.value()
+        self._on_select_toggled(False)
+
+        if result.updated:
+            self.library_changed.emit()
+            if scroll_bar is not None:
+                QTimer.singleShot(
+                    0, lambda bar=scroll_bar, value=previous_scroll: bar.setValue(value)
+                )
+
+        summary = (
+            f"Successfully updated: {len(result.updated)}\n"
+            f"Already had this value: {len(result.unchanged)}\n"
+            f"Duplicate selections skipped: {result.duplicate_count}\n"
+            f"Failed: {len(result.failures)}"
+        )
+        message = QMessageBox(self)
+        message.setWindowTitle("Bulk Edit Complete")
+        message.setText(summary)
+        if result.failures:
+            message.setDetailedText("\n".join(
+                f"{failure.title} ({failure.record_key}): {failure.reason}"
+                for failure in result.failures
+            ))
+        message.exec()
 
     def _on_details(self, item) -> None:
-        DetailsDialog(item, self).exec()
+        dialog = DetailsDialog(item, self)
+        self._apply_native_localization(dialog)
+        dialog.exec()
 
     def _on_edit(self, item) -> None:
+        previous_tier = normalize_tier(getattr(item, "tier", None))
         dialog = AddMediaDialog(self._category, self, existing=item)
+        self._apply_native_localization(dialog)
         if dialog.exec() == AddMediaDialog.DialogCode.Accepted:
             self.library_changed.emit()
+            self._notify_tier_evolution(
+                item, previous_tier, getattr(item, "tier", None)
+            )
+
+    def _notify_tier_evolution(self, item, old_tier, new_tier) -> None:
+        """Send a tier effect only for an intentional, persisted user change."""
+        old_tier = normalize_tier(old_tier)
+        new_tier = normalize_tier(new_tier)
+        if new_tier is None or old_tier == new_tier or item.id is None:
+            return
+        effects = self._card_effects_preferences
+        if not (effects.get("tierReveal", True) or effects.get("tierEvolution", True)):
+            return
+        if (
+            not self._appearance_preferences.get("animations", True)
+            or self._appearance_preferences.get("reduce", False)
+        ):
+            return
+
+        media_type = (
+            MEDIA_ANIME
+            if isinstance(item, Anime)
+            else normalize_category(getattr(item, "category", ""))
+        )
+        record_key = f"{media_type}:{item.id}"
+        event = json.dumps({
+            "recordId": record_key,
+            "oldTier": old_tier,
+            "newTier": new_tier,
+            "title": str(getattr(item, "title", "") or ""),
+        }, ensure_ascii=False)
+        if self._web_view is not None and self._shared_bridge is not None:
+            self._shared_bridge.tierEvolutionRequested.emit(event)
+            return
+
+        for card in getattr(self._grid, "cards", []):
+            if card.kind == media_type and getattr(card.item, "id", None) == item.id:
+                card.play_tier_evolution(new_tier)
+                if effects.get("sound", False):
+                    QApplication.beep()
+                break
 
     def _on_refresh_one(self, item) -> None:
         self.library_changed.emit()
@@ -788,14 +1205,7 @@ class MainWindow(QMainWindow):
         )
 
     def _toggle_selection_mode(self) -> None:
-        # Selection mode remains available to existing card/bridge workflows,
-        # but there is deliberately no visible Select control in this toolbar.
-        self._select_mode = not self._select_mode
-        if self._web_view is not None:
-            self._web_view.bridge.setSelectionMode(self._select_mode)
-            self._delete_button.setEnabled(False)
-        else:
-            self._on_select_toggled(self._select_mode)
+        self._on_select_toggled(not self._select_mode)
 
     def _on_import_xlsx(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -880,7 +1290,9 @@ class MainWindow(QMainWindow):
         """Open the optional Google account / cloud sync dialog."""
         from animevault.ui.account_dialog import AccountDialog
 
-        AccountDialog(self).exec()
+        dialog = AccountDialog(self)
+        self._apply_native_localization(dialog)
+        dialog.exec()
 
     def _on_backup(self) -> None:
         from animevault.migration import backup_database
@@ -1142,6 +1554,63 @@ class MainWindow(QMainWindow):
         except Exception as e:
             logger.exception("Failed to show library: %s", e)
 
+    def _clear_dashboard_query(self) -> None:
+        self._dashboard_filters = None
+        self._dashboard_ranking = "title_asc"
+
+    def _apply_dashboard_filters(self, filters: dict, ranking: str) -> None:
+        """Apply a dashboard query to the same cached records used by the library."""
+        from animevault.ui.dashboard_stats import normalize_dashboard_filters
+
+        self._clear_dashboard_query()
+        self._search_mode = "standard"
+        self._natural_search_plan = None
+        self._natural_search_results = None
+        self._search_text = ""
+        self._search_field.blockSignals(True)
+        self._search_field.clear()
+        self._search_field.blockSignals(False)
+
+        self._filter_status = "All"
+        self._filter_tier = "all"
+        self._filter_type = "All"
+        for combo in (self._filter_combo, self._status_combo, self._type_combo):
+            combo.blockSignals(True)
+            combo.setCurrentText("All")
+            combo.blockSignals(False)
+
+        filters = normalize_dashboard_filters(filters)
+        self._dashboard_filters = filters
+        self._dashboard_ranking = ranking
+        sort_modes = {
+            "title_asc": "title",
+            "title_desc": "title_desc",
+            "highest_score": "score_desc",
+            "lowest_score": "score_asc",
+            "most_progress": "progress",
+            "least_progress": "progress_asc",
+            "recent_activity": "recent_activity",
+        }
+        self._sort_mode = sort_modes[ranking]
+        for index in range(self._sort_combo.count()):
+            if self._sort_combo.itemData(index) == self._sort_mode:
+                self._sort_combo.setCurrentIndex(index)
+                break
+
+        selected_media = filters.get("media")
+        if selected_media in {MEDIA_ANIME, MEDIA_MANGA, MEDIA_MANHWA, MEDIA_MANHUA}:
+            self._category = selected_media
+            for category, button in self._nav_buttons.items():
+                button.setChecked(category == selected_media)
+            self._search_field.setPlaceholderText(
+                f"Search {CATEGORY_LABELS[selected_media]}..."
+            )
+            self._add_button.setText(f"＋  Add {CATEGORY_LABELS[selected_media]}")
+            self._topbar.set_category(selected_media)
+            self._populate_type_filter()
+
+        self._show_library()
+
     def _refresh_dashboard(self) -> None:
         """Request fresh data through the React/Python dashboard bridge."""
         if self._web_view is not None:
@@ -1219,6 +1688,7 @@ class MainWindow(QMainWindow):
         action_bar.addWidget(close_btn)
         layout.addLayout(action_bar)
 
+        self._apply_native_localization(dialog)
         dialog.exec()
 
     def _on_clear_cache(self) -> None:
@@ -1274,6 +1744,7 @@ class MainWindow(QMainWindow):
         state_dir = getattr(get_app(), "state_dir", None) or default_state_dir()
         win = open_recommendations(self, library_provider, state_dir)
         self._recommendation_window = win
+        self._apply_native_localization(win)
         win.addRequested.connect(self.add_planned_from_json, Qt.ConnectionType.UniqueConnection)
         win.destroyed.connect(lambda _=None: setattr(self, "_recommendation_window", None))
 
@@ -1437,6 +1908,10 @@ class MainWindow(QMainWindow):
 
     def _apply_settings_to_library_web(self, *_args) -> None:
         """Push committed appearance and library preferences into the React view."""
+        language = getattr(getattr(self, "_saved_settings", None), "language", {}).get("lang", "en")
+        date_format = getattr(getattr(self, "_saved_settings", None), "language", {}).get("date", "DD/MM/YYYY")
+        if self._shared_bridge is not None:
+            self._shared_bridge.languageChanged.emit(language)
         if self._web_view is None:
             return
         appearance = self._appearance_preferences
@@ -1444,7 +1919,13 @@ class MainWindow(QMainWindow):
         reduce = bool(appearance.get("reduce", False))
         glass = max(0, min(100, int(appearance.get("glass", 70))))
         blur = "blur(0px) saturate(100%) brightness(1)" if reduce else f"blur({glass * 0.16:g}px) saturate(175%) brightness(1.06)"
-        payload = json.dumps({"appearance": appearance, "library": self._library_preferences})
+        payload = json.dumps({
+            "appearance": appearance,
+            "library": self._library_preferences,
+            "cardEffects": self._card_effects_preferences,
+            "language": language,
+            "dateFormat": date_format,
+        }, ensure_ascii=False)
         script = f"""(() => {{
           const s = {payload};
           window.AV_settings = s;
@@ -1507,11 +1988,33 @@ class MainWindow(QMainWindow):
     def apply_additional_settings(self, settings: Settings) -> None:
         """Apply persisted preferences handled outside appearance/library UI."""
         self._saved_settings = settings
-        for section in ("notifications", "data", "metadata", "recommendations", "performance", "language"):
+        self._card_effects_preferences = {
+            **Settings().cardEffects,
+            **settings.cardEffects,
+        }
+        settings_sections = (
+            "notifications",
+            "data",
+            "metadata",
+            "recommendations",
+            "performance",
+            "language",
+            "cardEffects",
+        )
+        for section in settings_sections:
             values = getattr(settings, section, {})
             for key, value in values.items():
                 self._settings.setValue(f"preferences/{section}/{key}", value)
         self._settings.sync()
+
+        reduced_card_effects = (
+            settings.reduce or not settings.animations
+        )
+        for card in self.findChildren(MediaCard):
+            card.set_effects_reduced(reduced_card_effects)
+            card.set_holographic_enabled(
+                self._card_effects_preferences.get("holographic", True)
+            )
 
         notifications = settings.notifications
         self._notification_service.set_enabled(True)
@@ -1520,6 +2023,60 @@ class MainWindow(QMainWindow):
         self._notification_service.set_badge_count(1 if notifications.get("badge", True) else 0)
         self._cache_service.set_max_size(int(settings.performance.get("cache", 500)))
         self._maybe_create_scheduled_backup()
+        self._apply_native_localization()
+        self._apply_settings_to_library_web()
+
+    def _apply_native_localization(self, root: QWidget | None = None) -> None:
+        """Translate native static labels while leaving record/user text unchanged."""
+        language = getattr(getattr(self, "_saved_settings", None), "language", {}).get("lang", "en")
+        catalog = LocalizationService.get_catalog(language)
+        root = root or self
+        widgets = [root, *root.findChildren(QWidget)]
+        direction = Qt.LayoutDirection.RightToLeft if LocalizationService.is_rtl(language) else Qt.LayoutDirection.LeftToRight
+        application = QApplication.instance()
+        if application is not None:
+            application.setLayoutDirection(direction)
+        for widget in widgets:
+            widget.setLayoutDirection(direction)
+
+        def translate_property(obj, name: str, getter, setter) -> None:
+            original = obj.property(name)
+            current = getter()
+            if original is None:
+                if current not in catalog:
+                    return
+                original = current
+                obj.setProperty(name, original)
+            translated = catalog.get(str(original), str(original))
+            if current != translated:
+                setter(translated)
+
+        for widget in widgets:
+            if isinstance(widget, (QLabel, QAbstractButton)) and not widget.property("_av_user_text"):
+                translate_property(widget, "_av_i18n_text", widget.text, widget.setText)
+            if isinstance(widget, QLineEdit):
+                translate_property(
+                    widget,
+                    "_av_i18n_placeholder",
+                    widget.placeholderText,
+                    widget.setPlaceholderText,
+                )
+            if widget.isWindow():
+                translate_property(widget, "_av_i18n_window_title", widget.windowTitle, widget.setWindowTitle)
+            translate_property(widget, "_av_i18n_tooltip", widget.toolTip, widget.setToolTip)
+            if isinstance(widget, QComboBox):
+                original_items = widget.property("_av_i18n_items")
+                if original_items is None:
+                    original_items = [widget.itemText(index) for index in range(widget.count())]
+                    widget.setProperty("_av_i18n_items", original_items)
+                for index, original in enumerate(original_items):
+                    translated = catalog.get(str(original), str(original))
+                    if widget.itemText(index) != translated:
+                        widget.setItemText(index, translated)
+
+        for action in root.findChildren(QAction):
+            translate_property(action, "_av_i18n_text", action.text, action.setText)
+            translate_property(action, "_av_i18n_tooltip", action.toolTip, action.setToolTip)
 
     def _maybe_create_scheduled_backup(self) -> None:
         """Create one safe backup per selected interval and enforce retention."""

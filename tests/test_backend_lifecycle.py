@@ -6,43 +6,14 @@ cleanly (without touching the user's database file).
 
 from __future__ import annotations
 
-import os
 import socket
 import threading
 import time
-from contextlib import contextmanager
-from pathlib import Path
 
 from httpx import get
 from uvicorn import Config, Server
 
 from backend.main import create_app
-
-
-def _resolve_real_db() -> Path:
-    appdir = os.environ.get("APPDATA")
-    if appdir:
-        return Path(appdir) / "AnimeVault" / "animevault.db"
-    return Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local"))) / "AnimeVault" / "animevault.db"
-
-
-REAL_DB = _resolve_real_db()
-
-
-@contextmanager
-def use_real_db():
-    """Point the existing DB layer at the real user database for the
-    duration of the test, then restore the previous path."""
-    import animevault.database as _db_mod
-
-    from animevault.database import database_path, set_database_path
-
-    old = database_path()
-    set_database_path(REAL_DB)
-    try:
-        yield
-    finally:
-        set_database_path(old)
 
 
 def _start_server(port: int):
@@ -80,22 +51,27 @@ def _free_port() -> int:
     return port
 
 
-def test_backend_starts_and_responds():
+def test_backend_starts_and_responds(isolated_database):
+    """Backend lifecycle uses an isolated temporary database, never user data."""
+    assert isolated_database.is_file()
+
     port = _free_port()
     server, thread = _start_server(port)
-    with use_real_db():
+
+    try:
         resp = get(f"http://127.0.0.1:{port}/api/health", timeout=5)
         assert resp.status_code == 200
         assert resp.json()["status"] == "ok"
 
         summary = get(f"http://127.0.0.1:{port}/api/library/summary", timeout=5)
         assert summary.status_code == 200
-        assert summary.json()["anime"]["total"] == 506
-        assert summary.json()["literature"]["total"] == 339
-
+        assert summary.json()["anime"]["total"] == 0
+        assert summary.json()["literature"]["total"] == 0
+    finally:
         server.should_exit = True
         thread.join(timeout=5)
-        assert not thread.is_alive(), "server thread did not exit on shutdown"
+
+    assert not thread.is_alive(), "server thread did not exit on shutdown"
 
 
 def test_backend_shuts_down_when_exited():

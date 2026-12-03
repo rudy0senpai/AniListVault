@@ -21,6 +21,7 @@ from typing import Optional
 
 from PySide6.QtCore import (
     QEasingCurve,
+    QEvent,
     QPoint,
     QPointF,
     QRect,
@@ -32,7 +33,8 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import (
-    QAction, QColor, QConicalGradient, QFont, QPainter, QPainterPath, QPixmap,
+    QAction, QColor, QConicalGradient, QFont, QPainter, QPainterPath, QPen,
+    QPixmap, QRadialGradient,
 )
 from PySide6.QtWidgets import (
     QFrame,
@@ -42,6 +44,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QProgressBar,
     QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -118,6 +121,8 @@ class _PosterLabel(QLabel):
 class MediaCard(QFrame):
     """A single poster-first card for any media category."""
 
+    _active_menu: QMenu | None = None
+
     details_requested = Signal(object)
     edit_requested = Signal(object)
     refresh_requested = Signal(object)
@@ -148,8 +153,14 @@ class MediaCard(QFrame):
         self._selected = False
         self._hovered = False
         self.setProperty("selected", False)
+        self._tier = tier
+        self._holographic_enabled = True
+        self._pointer_pos = QPoint()
         self._border_angle = 0.0
+        self._tier_reveal_progress = 0.0
         self._effects_reduced = theme_tokens.reduce_effects()
+        self._action_menu: Optional[QMenu] = None
+        self.setMouseTracking(True)
         self.setStyleSheet(
             "QFrame#mediaCard { background: transparent; border: none; }"
         )
@@ -159,8 +170,12 @@ class MediaCard(QFrame):
         self._border_animation.setDuration(7200)
         self._border_animation.setLoopCount(-1)
         self._border_animation.valueChanged.connect(self._set_border_angle)
-        if not self._effects_reduced:
-            self._border_animation.start()
+        self._tier_reveal_animation = QVariantAnimation(self)
+        self._tier_reveal_animation.setStartValue(0.0)
+        self._tier_reveal_animation.setEndValue(1.0)
+        self._tier_reveal_animation.setDuration(950)
+        self._tier_reveal_animation.valueChanged.connect(self._set_tier_reveal_progress)
+        self._tier_reveal_animation.finished.connect(self._finish_tier_reveal)
         self._shadow_effect = QGraphicsDropShadowEffect(self)
         self._shadow_effect.setBlurRadius(8)
         self._shadow_effect.setOffset(0, 2)
@@ -180,6 +195,9 @@ class MediaCard(QFrame):
             tier=tier,
             poster_path=poster_path,
         )
+        for child in self.findChildren(QWidget):
+            child.installEventFilter(self)
+            child.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     # ── Construction ───────────────────────────────────────────────
@@ -217,17 +235,22 @@ class MediaCard(QFrame):
 
         title_label = QLabel(title)
         title_label.setObjectName("cardTitle")
+        title_label.setProperty("_av_user_text", True)
         title_label.setWordWrap(True)
         title_label.setMaximumHeight(34)
         title_label.setToolTip(title)
         title_row.addWidget(title_label, 1)
 
-        self._menu_button = QLabel("⋮")
+        self._menu_button = QToolButton(self)
+        self._menu_button.setText("⋮")
+        self._menu_button.setAutoRaise(True)
+        self._menu_button.setFixedSize(24, 24)
         self._menu_button.setStyleSheet(
-            f"color:{theme_tokens.TEXT_MUTED}; font-size:15px; padding:0 4px;"
+            f"QToolButton {{ color:{theme_tokens.TEXT_MUTED}; font-size:15px; padding:0 4px; border:none; }}"
         )
         self._menu_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._menu_button.setToolTip("More actions")
+        self._menu_button.clicked.connect(self._show_menu_from_button)
         title_row.addWidget(self._menu_button, 0, Qt.AlignmentFlag.AlignTop)
         right.addLayout(title_row)
 
@@ -315,16 +338,61 @@ class MediaCard(QFrame):
         self._check.setVisible(selected)
 
     def set_effects_reduced(self, reduced: bool) -> None:
-        """Pause animated borders and shadows when reduced effects is enabled."""
+        """Disable motion and pointer effects when reduced effects is enabled."""
         self._effects_reduced = bool(reduced)
         if self._effects_reduced:
             self._border_animation.stop()
-        elif self._border_animation.state() != QVariantAnimation.State.Running:
-            self._border_animation.start()
+            self._tier_reveal_animation.stop()
+            self._tier_reveal_progress = 0.0
         self._update_surface()
+
+    def set_holographic_enabled(self, enabled: bool) -> None:
+        """Toggle pointer-following tier light without changing card content."""
+        self._holographic_enabled = bool(enabled)
+        if not self._holographic_enabled:
+            self._pointer_pos = QPoint()
+        self.update()
 
     def _set_border_angle(self, angle: object) -> None:
         self._border_angle = float(angle)
+        self.update()
+
+    def _set_tier_reveal_progress(self, progress: object) -> None:
+        self._tier_reveal_progress = float(progress)
+        self.update()
+
+    def _finish_tier_reveal(self) -> None:
+        self._tier_reveal_progress = 0.0
+        self.update()
+
+    def play_tier_evolution(self, tier: Optional[str]) -> None:
+        """Play a short tier-color flash after an explicit user assignment."""
+        if (
+            self._effects_reduced
+            or not self.isVisible()
+            or self.visibleRegion().isEmpty()
+        ):
+            return
+        self._tier = tier
+        self._tier_reveal_animation.stop()
+        self._tier_reveal_animation.setStartValue(0.0)
+        self._tier_reveal_animation.setEndValue(1.0)
+        self._tier_reveal_animation.start()
+
+    def _sync_border_animation(self) -> None:
+        should_animate = self._hovered and not self._effects_reduced
+        if (
+            should_animate
+            and self._border_animation.state() != QVariantAnimation.State.Running
+        ):
+            self._border_animation.start()
+        elif not should_animate:
+            self._border_animation.stop()
+
+    def _track_pointer(self, global_position: QPoint) -> None:
+        if not self._holographic_enabled or self._effects_reduced:
+            return
+        self._pointer_pos = self.mapFromGlobal(global_position)
         self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -343,6 +411,20 @@ class MediaCard(QFrame):
         outer_path = QPainterPath()
         outer_path.addRoundedRect(outer_rect, corner_radius, corner_radius)
         painter.fillPath(outer_path, surface_color)
+
+        if self._hovered and self._holographic_enabled and not self._effects_reduced:
+            glow = QColor(tier_color(self._tier))
+            glow.setAlpha(54)
+            transparent = QColor(glow)
+            transparent.setAlpha(0)
+            radius = max(self.width(), self.height()) * 0.8
+            foil = QRadialGradient(QPointF(self._pointer_pos), radius)
+            foil.setColorAt(0.0, glow)
+            foil.setColorAt(1.0, transparent)
+            painter.save()
+            painter.setClipPath(outer_path)
+            painter.fillPath(outer_path, foil)
+            painter.restore()
 
         inner_rect = outer_rect.adjusted(
             border_width, border_width, -border_width, -border_width
@@ -368,10 +450,23 @@ class MediaCard(QFrame):
             gradient.setColorAt(0.42, QColor(theme_tokens.BORDER))
             gradient.setColorAt(0.80, QColor(BORDER_GLASS))
             gradient.setColorAt(0.86, QColor(theme_tokens.ACCENT_VIOLET_DIM))
-            gradient.setColorAt(0.90, QColor(theme_tokens.ACCENT_VIOLET))
+            rarity = QColor(tier_color(self._tier))
+            rarity.setAlpha(210)
+            gradient.setColorAt(0.90, rarity)
             gradient.setColorAt(0.94, QColor(theme_tokens.ACCENT))
             gradient.setColorAt(1.0, QColor(BORDER_GLASS))
         painter.fillPath(ring, gradient)
+        if self._tier_reveal_progress > 0.0:
+            painter.save()
+            painter.setOpacity((1.0 - self._tier_reveal_progress) * 0.9)
+            painter.setPen(QPen(QColor(tier_color(self._tier)), 3.0))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(
+                outer_rect.adjusted(1.5, 1.5, -1.5, -1.5),
+                corner_radius,
+                corner_radius,
+            )
+            painter.restore()
         painter.end()
 
     def refresh_art(self, poster_path: str) -> None:
@@ -381,6 +476,7 @@ class MediaCard(QFrame):
         """Refresh the selected/hovered border and soft shadow state."""
         self.update()
         use_shadow = not self._effects_reduced and (self._selected or self._hovered)
+        self._sync_border_animation()
         self._shadow_effect.setEnabled(use_shadow)
         shadow = QColor(theme_tokens.ACCENT_VIOLET if self._selected else theme_tokens.ACCENT)
         shadow.setAlpha(46 if self._selected else 30)
@@ -401,19 +497,19 @@ class MediaCard(QFrame):
 
     def leaveEvent(self, event) -> None:  # noqa: N802
         self._hovered = False
+        self._pointer_pos = QPoint()
         self._update_surface()
         super().leaveEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        self._track_pointer(event.globalPosition().toPoint())
+        super().mouseMoveEvent(event)
 
     # ── Interaction ────────────────────────────────────────────────
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
-            global_pos = self.mapToGlobal(event.position().toPoint())
-            if self._menu_button.geometry().contains(
-                self._menu_button.parentWidget().mapFromGlobal(global_pos)
-            ):
-                self._show_menu(global_pos)
-            elif self._select_mode:
+            if self._select_mode:
                 self.set_selected(not self._selected)
                 self.selection_changed.emit(self._item, self._selected)
             else:
@@ -431,22 +527,58 @@ class MediaCard(QFrame):
 
     def contextMenuEvent(self, event) -> None:  # noqa: N802
         self._show_menu(event.globalPos())
-        super().contextMenuEvent(event)
+        event.accept()
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.MouseMove:
+            self._track_pointer(event.globalPosition().toPoint())
+        if event.type() == QEvent.Type.ContextMenu:
+            self._show_menu(event.globalPos())
+            event.accept()
+            return True
+        return super().eventFilter(watched, event)
+
+    def _show_menu_from_button(self) -> None:
+        self._show_menu(
+            self._menu_button.mapToGlobal(self._menu_button.rect().bottomLeft())
+        )
 
     def _show_menu(self, pos) -> None:
-        menu = QMenu(self)
-        details = menu.addAction("View Details")
-        edit = menu.addAction("Edit")
-        refresh = menu.addAction("Fetch / Refresh Metadata")
-        menu.addSeparator()
-        delete = menu.addAction("Delete")
+        if self._action_menu is None:
+            menu = QMenu(self)
+            for label, action in (
+                ("View Details", "details"),
+                ("Edit", "edit"),
+                ("Fetch / Refresh Metadata", "refresh"),
+            ):
+                menu.addAction(label).setData(action)
+            menu.addSeparator()
+            menu.addAction("Delete").setData("delete")
+            menu.triggered.connect(self._on_menu_action)
+            menu.aboutToHide.connect(
+                lambda active_menu=menu: self._clear_active_menu(active_menu)
+            )
+            self._action_menu = menu
 
-        chosen = menu.exec(pos)
-        if chosen == details:
+        localize = getattr(self.window(), "_apply_native_localization", None)
+        if callable(localize):
+            localize()
+        if MediaCard._active_menu is not None:
+            MediaCard._active_menu.hide()
+        MediaCard._active_menu = self._action_menu
+        self._action_menu.popup(pos)
+
+    def _clear_active_menu(self, menu: QMenu) -> None:
+        if MediaCard._active_menu is menu:
+            MediaCard._active_menu = None
+
+    def _on_menu_action(self, action: QAction) -> None:
+        action_name = action.data()
+        if action_name == "details":
             self.details_requested.emit(self._item)
-        elif chosen == edit:
+        elif action_name == "edit":
             self.edit_requested.emit(self._item)
-        elif chosen == refresh:
+        elif action_name == "refresh":
             self.refresh_requested.emit(self._item)
-        elif chosen == delete:
+        elif action_name == "delete":
             self.deleted.emit(self._item)

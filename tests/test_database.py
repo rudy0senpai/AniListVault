@@ -38,8 +38,8 @@ class TestInitializeDatabase:
     def test_anime_table_has_expected_columns(self, db_conn: sqlite3.Connection):
         """The anime table must have the required columns.
 
-        The v2 tier migration adds the personal tier and tracking fields
-        on top of the original set; every one must be present.
+        The tier and status-date migrations add their tracking fields on
+        top of the original set; every one must be present.
         """
         cursor = db_conn.execute("PRAGMA table_info(anime)")
         columns = {row["name"]: row for row in cursor.fetchall()}
@@ -47,7 +47,8 @@ class TestInitializeDatabase:
         expected = {
             "id", "title", "title_ja", "episodes", "status", "score", "notes",
             "tier", "rewatches", "episodes_watched", "favorite",
-            "first_watched", "last_watched", "completed_date", "privacy",
+            "first_watched", "last_watched", "completed_date",
+            "status_changed_at", "privacy",
         }
         assert expected == set(columns.keys()), (
             f"Missing columns: {expected - set(columns.keys())}"

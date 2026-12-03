@@ -143,6 +143,7 @@ class DetailsDialog(QDialog):
         info.setSpacing(6)
 
         title = QLabel(item.title)
+        title.setProperty("_av_user_text", True)
         title.setStyleSheet("font-size:19px; font-weight:700;")
         title.setWordWrap(True)
         info.addWidget(title)
@@ -150,6 +151,7 @@ class DetailsDialog(QDialog):
         native = getattr(item, "title_ja", "") or getattr(item, "title_native", "")
         if native and native != item.title:
             native_label = QLabel(native)
+            native_label.setProperty("_av_user_text", True)
             native_label.setStyleSheet(f"color:{TEXT_SECONDARY}; font-size:13px;")
             info.addWidget(native_label)
 
@@ -183,6 +185,7 @@ class DetailsDialog(QDialog):
 
         synopsis = getattr(item, "synopsis", "") or "No synopsis available."
         syn = QLabel(synopsis[:600])
+        syn.setProperty("_av_user_text", True)
         syn.setWordWrap(True)
         syn.setStyleSheet(f"color:{TEXT_SECONDARY}; font-size:12px;")
         info.addWidget(syn)

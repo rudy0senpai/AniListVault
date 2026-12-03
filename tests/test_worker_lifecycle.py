@@ -122,11 +122,7 @@ def test_main_window_defers_close_until_enrichment_stops(
 
     window.deleteLater()
     QCoreApplication.sendPostedEvents(
-        None, QEvent.Type.DeferredDelete
-    )
-    qt_app.processEvents()
-    QCoreApplication.sendPostedEvents(
-        None, QEvent.Type.DeferredDelete
+        window, QEvent.Type.DeferredDelete
     )
     qt_app.processEvents()
 
@@ -284,11 +280,7 @@ def test_real_search_worker_defers_dialog_close(qt_app, worker_type):
 
         dialog.deleteLater()
         QCoreApplication.sendPostedEvents(
-            None, QEvent.Type.DeferredDelete
-        )
-        qt_app.processEvents()
-        QCoreApplication.sendPostedEvents(
-            None, QEvent.Type.DeferredDelete
+            dialog, QEvent.Type.DeferredDelete
         )
         qt_app.processEvents()
 

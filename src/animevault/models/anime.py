@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
@@ -90,6 +91,7 @@ class Anime:
     first_watched: str = ""
     last_watched: str = ""
     completed_date: str = ""
+    status_changed_at: Optional[str] = None
     privacy: str = "public"
 
     # Metadata attributes
@@ -150,14 +152,16 @@ class Anime:
 
         with get_connection() as conn:
             if self.id is None:
+                self.status_changed_at = self.status_changed_at or datetime.now().astimezone().isoformat()
                 cur = conn.execute(
                     """
                     INSERT INTO anime (
                         title, title_ja, episodes, status, score, notes,
                         tier, rewatches, episodes_watched, favorite,
-                        first_watched, last_watched, completed_date, privacy
+                        first_watched, last_watched, completed_date,
+                        status_changed_at, privacy
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         self.title,
@@ -173,11 +177,21 @@ class Anime:
                         self.first_watched,
                         self.last_watched,
                         self.completed_date,
+                        self.status_changed_at,
                         self.privacy,
                     ),
                 )
                 self.id = cur.lastrowid
             else:
+                previous = conn.execute(
+                    "SELECT status, status_changed_at FROM anime WHERE id = ?",
+                    (self.id,),
+                ).fetchone()
+                if previous is not None:
+                    if previous["status"] != self.status:
+                        self.status_changed_at = datetime.now().astimezone().isoformat()
+                    else:
+                        self.status_changed_at = previous["status_changed_at"]
                 conn.execute(
                     """
                     UPDATE anime
@@ -194,6 +208,7 @@ class Anime:
                            first_watched   = ?,
                            last_watched    = ?,
                            completed_date  = ?,
+                           status_changed_at = ?,
                            privacy         = ?
                      WHERE id = ?
                     """,
@@ -211,6 +226,7 @@ class Anime:
                         self.first_watched,
                         self.last_watched,
                         self.completed_date,
+                        self.status_changed_at,
                         self.privacy,
                         self.id,
                     ),
@@ -343,6 +359,7 @@ class Anime:
             first_watched=_get("first_watched", "") or "",
             last_watched=_get("last_watched", "") or "",
             completed_date=_get("completed_date", "") or "",
+            status_changed_at=_get("status_changed_at"),
             privacy=_get("privacy", "public") or "public",
             title_en=_get("title_en", "") or "",
             synopsis=_get("synopsis", "") or "",

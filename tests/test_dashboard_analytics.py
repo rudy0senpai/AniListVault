@@ -227,7 +227,7 @@ def test_activity_timeline_and_heatmap_use_recorded_personal_dates_only():
     assert data["total"] == 2
 
 
-def test_activity_window_excludes_undated_or_stale_records_without_inventing_dates():
+def test_activity_window_filters_activity_but_preserves_library_analytics():
     recent = Literature(
         id=None,
         title="Recent",
@@ -244,6 +244,17 @@ def test_activity_window_excludes_undated_or_stale_records_without_inventing_dat
         [stale], [recent, undated], activity_window="12m", today=date(2026, 11, 23)
     )
 
-    assert data["total"] == 1
-    assert data["by_category"][MEDIA_MANGA] == 1
+    assert data["total"] == 3
+    assert data["by_category"][MEDIA_ANIME] == 1
+    assert data["by_category"][MEDIA_MANGA] == 2
     assert data["timeline"] == {"2026-11": 1}
+    assert data["personal_activity"]["recorded_items"] == 1
+    assert data["personal_activity"]["recorded_events"] == 1
+    assert data["activity"] == [
+        {
+            "date": "2026-11-02",
+            "label": "Last progress",
+            "title": "Recent",
+            "category": MEDIA_MANGA,
+        }
+    ]

@@ -200,7 +200,7 @@ class TestMediaCardGradientBorder:
         assert len(top_border_colors) > 1
         card.close()
 
-    def test_reduce_effects_pauses_and_resumes_border_animation(self, qt_app):
+    def test_border_animation_runs_only_on_hover_and_respects_reduced_effects(self, qt_app):
         from PySide6.QtCore import QAbstractAnimation
         from animevault.ui.media_card import MediaCard
 
@@ -213,7 +213,13 @@ class TestMediaCardGradientBorder:
         card.set_effects_reduced(True)
         assert card._border_animation.state() != QAbstractAnimation.State.Running
         card.set_effects_reduced(False)
+        assert card._border_animation.state() != QAbstractAnimation.State.Running
+
+        card._hovered = True
+        card._update_surface()
         assert card._border_animation.state() == QAbstractAnimation.State.Running
+        card.set_effects_reduced(True)
+        assert card._border_animation.state() != QAbstractAnimation.State.Running
         card.close()
 
 
@@ -461,18 +467,36 @@ class TestDashboardNavigation:
 
 
 class TestAppearancePreferences:
-    def test_liquid_glass_default_off(self):
+    @pytest.fixture(autouse=True)
+    def isolate_qsettings(self, tmp_path, monkeypatch):
+        """Keep appearance tests isolated from real user preferences."""
+        import importlib
+        from PySide6.QtCore import QSettings
+
+        theme = importlib.import_module("animevault.ui.theme")
+        settings_file = str(tmp_path / "animevault-test.ini")
+
+        def temporary_settings(app=None):
+            return QSettings(settings_file, QSettings.IniFormat)
+
+        monkeypatch.setattr(theme, "_settings", temporary_settings)
+
+        settings = temporary_settings()
+        settings.clear()
+        settings.sync()
+
+    def test_liquid_glass_default_on(self):
         from animevault.ui.theme import liquid_glass
 
-        assert liquid_glass() is False
+        assert liquid_glass() is True
 
     def test_liquid_glass_toggle_persisted(self):
         from animevault.ui.theme import liquid_glass, set_liquid_glass
 
-        set_liquid_glass(True)
-        assert liquid_glass() is True
         set_liquid_glass(False)
         assert liquid_glass() is False
+        set_liquid_glass(True)
+        assert liquid_glass() is True
 
     def test_reduce_effects_default_off_and_persisted(self):
         from animevault.ui.theme import reduce_effects, set_reduce_effects
@@ -482,6 +506,7 @@ class TestAppearancePreferences:
         assert reduce_effects() is True
         set_reduce_effects(False)
         assert reduce_effects() is False
+
 
 class TestThemeDialog:
     def test_theme_dialog_has_effects_combo(self, qt_app):

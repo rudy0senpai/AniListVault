@@ -69,12 +69,10 @@ class TestUIFlow:
         window.close()
 
 
-    def test_main_window_glass_surfaces_preserve_primary_button_contrast(self, migrated_database, tmp_path):
+    def test_main_window_glass_surfaces_use_primary_bubble_button(self, migrated_database, tmp_path):
         from PySide6.QtCore import QSettings
-        from PySide6.QtGui import QPalette
-        from PySide6.QtWidgets import QPushButton, QScrollArea
+        from PySide6.QtWidgets import QToolButton, QScrollArea
         from animevault.ui.main_window import MainWindow
-        from animevault.ui.theme import ACCENT
         from animevault.ui.visual_effects import RadialGradientLabel
 
         QSettings.setDefaultFormat(QSettings.Format.IniFormat)
@@ -90,41 +88,62 @@ class TestUIFlow:
         summary = window.findChild(QScrollArea, "headerSummaryScroll")
         assert summary is not None
         assert "transparent" in summary.viewport().styleSheet()
-        primary = window.findChild(QPushButton, "primaryButton")
+        primary = window.findChild(QToolButton, "primaryButton")
         assert primary is not None and primary.isEnabled()
-        assert primary.palette().color(QPalette.ColorRole.Button).name().lower() == ACCENT.lower()
+        assert primary.property("bubbleVariant") == "primary"
+        assert "Recommendations" in primary.text()
         window.close()
 
     def test_recommendations_open_in_one_independent_reusable_window(self, migrated_database, tmp_path, monkeypatch):
-        from PySide6.QtCore import QSettings, Qt
+        from PySide6.QtCore import QSettings, Qt, Signal
         from PySide6.QtWidgets import QDialog
         from animevault.ui.main_window import MainWindow
-        import animevault.ui.recommendation_dialog as rec_module
+        import animevault.ui.recommendations_window as rec_module
 
         class StubWindow(QDialog):
-            def __init__(self, parent=None, library_items=None):
+            addRequested = Signal(str)
+
+            def __init__(self, library_provider, state_dir, parent=None):
                 super().__init__(parent, Qt.WindowType.Window)
-                self.items = library_items
+                self.library_provider = library_provider
+                self.state_dir = state_dir
                 self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
 
-        monkeypatch.setattr(rec_module, "RecommendationDialog", StubWindow, raising=False)
+        # Patch the class used by the real open_recommendations() helper.
+        monkeypatch.setattr(rec_module, 'RecommendationsWindow', StubWindow)
+        monkeypatch.setattr(rec_module, '_WIN', None)
+
         QSettings.setDefaultFormat(QSettings.Format.IniFormat)
         QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path))
         window = MainWindow()
         window.show()
+
         window._show_recommendations()
         first = window._recommendation_window
         assert first is not None and first.isVisible() and first.isWindow()
+        assert callable(first.library_provider)
+        assert first.state_dir is not None
+
+        # Repeated requests must raise the same live window.
         window._show_recommendations()
         assert window._recommendation_window is first
+
+        # Closing must destroy the old window and clear both references.
         first.close()
         self.app.processEvents()
         assert not window.isHidden()
-        window._show_recommendations()
-        assert window._recommendation_window is not first
-        window._recommendation_window.close()
-        window.close()
+        assert window._recommendation_window is None
+        assert rec_module._WIN is None
 
+        # A subsequent request must create a fresh window.
+        window._show_recommendations()
+        second = window._recommendation_window
+        assert second is not None and second is not first
+        assert second.isVisible() and second.isWindow()
+
+        second.close()
+        self.app.processEvents()
+        window.close()
     def test_add_anime_dialog_manual_entry(self, isolated_database):
         dlg = AddAnimeDialog()
         dlg._title_edit.setText("Cowboy Bebop")
@@ -139,6 +158,35 @@ class TestUIFlow:
         assert saved.episodes == 26
         assert saved.status == "completed"
         assert saved.score == 9.5
+
+    def test_dashboard_query_matches_the_library_filter_and_ranking(self, migrated_database, tmp_path, monkeypatch):
+        from PySide6.QtCore import QSettings
+        from animevault.models.literature import Literature
+        from animevault.ui.main_window import MainWindow
+
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path))
+        window = MainWindow()
+        window._media_cache = (
+            [
+                Anime(id=201, title="Action high", score=9, genres=["Action"]),
+                Anime(id=202, title="Drama low", score=6, genres=["Drama"]),
+            ],
+            [
+                Literature(id=203, title="Action manga", category="manga", genres=["Action"]),
+            ],
+        )
+        monkeypatch.setattr(window, "_show_library", lambda: None)
+
+        window._apply_dashboard_filters(
+            {"genre": ["Action", "Drama"]},
+            "highest_score",
+        )
+        items, _, _ = window._load_items()
+
+        assert [item.id for item in items] == [201, 202, 203]
+        assert window._sort_mode == "score_desc"
+        window.close()
 
     def test_add_anime_dialog_candidate_selection_and_duplicate(self, isolated_database):
         dlg = AddAnimeDialog()

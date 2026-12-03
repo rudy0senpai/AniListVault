@@ -89,7 +89,13 @@ class TestSettingsDefaults:
         assert s.library["autoComplete"] is False
         assert s.recommendations["basis"] == "Both"
         assert s.recommendations["count"] == 20
-        assert s.language["lang"] == "English"
+        assert s.language["lang"] == "en"
+        assert s.cardEffects == {
+            "holographic": True,
+            "tierReveal": True,
+            "tierEvolution": True,
+            "sound": False,
+        }
 
     def test_default_colors_match_theme(self):
         s = Settings()
@@ -178,6 +184,19 @@ class TestSettingsPersistence:
         assert settings.notifications["reminders"] is True
         assert settings.performance["cache"] == 900
         assert settings.recommendations["count"] == 35
+
+    def test_card_effect_preferences_roundtrip_with_sound_disabled_by_default(self):
+        settings = Settings.from_dict({
+            "cardEffects": {"holographic": False, "sound": True},
+        })
+
+        assert settings.cardEffects == {
+            "holographic": False,
+            "tierReveal": True,
+            "tierEvolution": True,
+            "sound": True,
+        }
+        assert Settings.from_dict(settings.to_dict()).cardEffects == settings.cardEffects
 
     def test_service_save_and_load(self, tmp_app_dir):
         service = SettingsService()

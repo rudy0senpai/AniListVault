@@ -2,6 +2,7 @@ import React, {
   useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from "react";
 import { BubbleButton } from "./LiquidGlass"; // from the previous file (also injects the shared glass CSS)
+import { isRtlLocale, useLocalization } from "./localization";
 
 /* ------------------------------------------------------------------ *
  *  AnimeVault Settings Panel (Liquid Glass)
@@ -118,7 +119,7 @@ const SCHEMA = {
     { key: "virtual", type: "toggle", label: "Virtualize long lists", def: true },
   ],
   language: [
-    { key: "lang", type: "select", label: "App language", options: ["English", "日本語", "Español", "Français", "Deutsch", "हिन्दी"], def: "English" },
+    { key: "lang", type: "select", label: "App language", options: [], def: "en" },
     { key: "titles", type: "choice", label: "Title language", options: ["Romaji", "English", "Native"], def: "Romaji" },
     { key: "date", type: "choice", label: "Date format", options: ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"], def: "DD/MM/YYYY" },
   ],
@@ -133,6 +134,8 @@ const APPEARANCE_INDEX = [
   ["Theme", "popular themes presets preview"], ["Accent colour", "swatches purple blue pink custom"],
   ["Colour studio", "colour picker maker selector hex rgb palette harmony eyedropper"],
   ["Glass intensity", "blur transparency"], ["Animations", "motion"], ["Reduce effects", "performance blur flat"],
+  ["Holographic card effects", "tier foil collectible card pointer"], ["Tier reveal", "rarity reveal animation"],
+  ["Tier evolution", "tier change animation celebration"], ["Tier sound effects", "audio cue sound"],
 ].map(([label, hint]) => ({ section: "appearance", label, hint }));
 const INDEX = [
   ...APPEARANCE_INDEX,
@@ -146,6 +149,7 @@ const defaultValues = Object.fromEntries(
 const DEFAULTS = {
   themeId: "midnight", colors: themeColors(THEMES[0]), customThemes: [],
   glass: 70, animations: true, reduce: false, values: defaultValues,
+  cardEffects: { holographic: true, tierReveal: true, tierEvolution: true, sound: false },
 };
 
 async function loadAsync(bridge) {
@@ -164,6 +168,7 @@ async function loadAsync(bridge) {
             ...parsed,
             colors: { ...DEFAULTS.colors, ...(parsed.colors || {}) },
             values: { ...defaultValues, ...(parsed.values || {}) },
+            cardEffects: { ...DEFAULTS.cardEffects, ...(parsed.cardEffects || {}) },
           },
         });
       } catch (error) {
@@ -433,10 +438,10 @@ const Slider = ({ value, min, max, step = 1, unit = "", onChange, label, hue }) 
   </div>
 );
 
-const Chips = ({ options, value, onChange, label }) => (
+const Chips = ({ options, value, onChange, label, t = (text) => text }) => (
   <div className="sv-chips" role="radiogroup" aria-label={label}>
     {options.map((o) => (
-      <button key={o} type="button" role="radio" aria-checked={value === o} className="sv-chip" onClick={() => onChange(o)}>{o}</button>
+      <button key={o} type="button" role="radio" aria-checked={value === o} className="sv-chip" onClick={() => onChange(o)}>{t(o)}</button>
     ))}
   </div>
 );
@@ -448,7 +453,7 @@ const Row = ({ label, hint, children }) => (
 /* ============================== side navigation ============================== */
 const FIZZ = [["18%", 5, "2.6s", "0s"], ["42%", 3, "3.1s", ".7s"], ["66%", 6, "2.9s", "1.3s"], ["86%", 4, "2.4s", ".3s"]];
 
-function SideNav({ items, value, onChange }) {
+function SideNav({ items, value, onChange, t = (text) => text }) {
   const wrap = useRef(null), btns = useRef([]);
   const idx = Math.max(0, items.findIndex(([id]) => id === value));
   const prev = useRef(idx), dir = useRef(1);
@@ -501,7 +506,7 @@ function SideNav({ items, value, onChange }) {
           key={id} type="button" role="tab" className="sv-navitem" ref={(el) => (btns.current[k] = el)}
           aria-selected={id === value} tabIndex={id === value ? 0 : -1} onClick={() => onChange(id)}
         >
-          <i />{label}
+          <i />{t(label)}
         </button>
       ))}
     </div>
@@ -509,7 +514,7 @@ function SideNav({ items, value, onChange }) {
 }
 
 /* ================================ theme card ================================ */
-function ThemeCard({ t, selected, onSelect, onDelete }) {
+function ThemeCard({ t, selected, onSelect, onDelete, translate }) {
   const ref = useRef(null);
   const tilt = useTilt(ref, 9);
   const vars = { "--t-bg": t.bg, "--t-sf": t.surface, "--t-tx": t.text, "--t-ac": t.accent, "--t-sc": t.secondary };
@@ -529,13 +534,13 @@ function ThemeCard({ t, selected, onSelect, onDelete }) {
           {selected && <span className="sv-check" aria-hidden="true">✓</span>}
         </span>
       </button>
-      {onDelete && <button type="button" className="sv-del" aria-label={`Delete ${t.name}`} onClick={onDelete}>×</button>}
+      {onDelete && <button type="button" className="sv-del" aria-label={`${translate("Delete")} ${t.name}`} onClick={onDelete}>×</button>}
     </div>
   );
 }
 
 /* ================================ colour studio ================================ */
-function SVPad({ hsv, onChange }) {
+function SVPad({ hsv, onChange, translate = (text) => text }) {
   const ref = useRef(null);
   const [drag, setDrag] = useState(false);
   const [h, s, v] = hsv;
@@ -551,7 +556,7 @@ function SVPad({ hsv, onChange }) {
   };
   return (
     <div
-      ref={ref} className="sv-pad" role="slider" tabIndex={0} aria-label="Saturation and brightness"
+      ref={ref} className="sv-pad" role="slider" tabIndex={0} aria-label={translate("Saturation and brightness")}
       aria-valuetext={`Saturation ${Math.round(s * 100)}%, brightness ${Math.round(v * 100)}%`}
       style={{ background: `linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl(${h} 100% 50%))` }}
       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDrag(true); pick(e); }}
@@ -563,7 +568,7 @@ function SVPad({ hsv, onChange }) {
   );
 }
 
-function ColourStudio({ colors, role, setRole, onChange, onGenerate, onSave }) {
+function ColourStudio({ colors, role, setRole, onChange, onGenerate, onSave, t }) {
   const hex = colors[role];
   const [hsv, setHsv] = useState(() => rgbToHsv(hexToRgb(hex)));
   const [text, setText] = useState(hex);
@@ -585,25 +590,25 @@ function ColourStudio({ colors, role, setRole, onChange, onGenerate, onSave }) {
   return (
     <div className="sv-studio">
       <div className="sv-studio-l">
-        <SVPad hsv={hsv} onChange={push} />
-        <Slider hue min={0} max={360} value={Math.round(hsv[0])} label="Hue" onChange={(h) => push([h, hsv[1], hsv[2]])} />
+        <SVPad hsv={hsv} onChange={push} translate={t} />
+        <Slider hue min={0} max={360} value={Math.round(hsv[0])} label={t("Hue")} onChange={(h) => push([h, hsv[1], hsv[2]])} />
       </div>
       <div className="sv-studio-r">
         <div>
-          <div className="sv-lab">Colour to edit</div>
-          <div className="sv-chips" style={{ justifyContent: "flex-start" }} role="radiogroup" aria-label="Colour to edit">
+          <div className="sv-lab">{t("Colour to edit")}</div>
+          <div className="sv-chips" style={{ justifyContent: "flex-start" }} role="radiogroup" aria-label={t("Colour to edit")}>
             {ROLES.map(([id, label]) => (
               <button key={id} type="button" role="radio" aria-checked={role === id} className="sv-chip" onClick={() => setRole(id)}>
-                <span className="sv-roledot" style={{ background: colors[id] }} />{label}
+                <span className="sv-roledot" style={{ background: colors[id] }} />{t(label)}
               </button>
             ))}
           </div>
         </div>
         <div>
-          <div className="sv-lab">Value</div>
+          <div className="sv-lab">{t("Value")}</div>
           <div className="sv-fields">
             <input
-              className={`sv-input${valid ? "" : " bad"}`} value={text} spellCheck={false} aria-label="Hex colour"
+              className={`sv-input${valid ? "" : " bad"}`} value={text} spellCheck={false} aria-label={t("Hex colour")}
               onChange={(e) => { setText(e.target.value); const n = normHex(e.target.value); if (n) onChange(role, n); }}
               onBlur={() => setText(hex)}
             />
@@ -611,26 +616,26 @@ function ColourStudio({ colors, role, setRole, onChange, onGenerate, onSave }) {
               <input key={c} type="number" min={0} max={255} aria-label={c} className="sv-input sv-input--num" value={rgb[i]} onChange={(e) => setChannel(i, e.target.value)} />
             ))}
             {typeof window !== "undefined" && "EyeDropper" in window && (
-              <BubbleButton onClick={() => new window.EyeDropper().open().then((r) => onChange(role, normHex(r.sRGBHex))).catch(() => {})}>Pick from screen</BubbleButton>
+              <BubbleButton onClick={() => new window.EyeDropper().open().then((r) => onChange(role, normHex(r.sRGBHex))).catch(() => {})}>{t("Pick from screen")}</BubbleButton>
             )}
           </div>
         </div>
         <div>
-          <div className="sv-lab">Harmony</div>
+          <div className="sv-lab">{t("Harmony")}</div>
           <div className="sv-chipcol">
-            {harmony.map(([n, c]) => <button key={n} type="button" title={n} aria-label={`${n} ${c}`} className="sv-mini-sw" style={{ "--c": c }} onClick={() => onChange(role, c)} />)}
+            {harmony.map(([n, c]) => <button key={n} type="button" title={t(n)} aria-label={`${t(n)} ${c}`} className="sv-mini-sw" style={{ "--c": c }} onClick={() => onChange(role, c)} />)}
           </div>
         </div>
         <div>
-          <div className="sv-lab">Shades</div>
+          <div className="sv-lab">{t("Shades")}</div>
           <div className="sv-chipcol">
-            {shades.map(([n, c]) => <button key={n} type="button" title={n} aria-label={`${n} ${c}`} className="sv-mini-sw" style={{ "--c": c }} onClick={() => onChange(role, c)} />)}
+            {shades.map(([n, c]) => <button key={n} type="button" title={t(n)} aria-label={`${t(n)} ${c}`} className="sv-mini-sw" style={{ "--c": c }} onClick={() => onChange(role, c)} />)}
           </div>
         </div>
         <div className="sv-actions">
-          <BubbleButton onClick={onGenerate}>Build theme from accent</BubbleButton>
-          <input className="sv-input" placeholder="Theme name" aria-label="Theme name" value={name} onChange={(e) => setName(e.target.value)} />
-          <BubbleButton variant="accent" onClick={() => { onSave(name.trim() || "My theme"); setName(""); }}>Save theme</BubbleButton>
+          <BubbleButton onClick={onGenerate}>{t("Build theme from accent")}</BubbleButton>
+          <input className="sv-input" placeholder={t("Theme name")} aria-label={t("Theme name")} value={name} onChange={(e) => setName(e.target.value)} />
+          <BubbleButton variant="accent" onClick={() => { onSave(name.trim() || "My theme"); setName(""); }}>{t("Save theme")}</BubbleButton>
         </div>
       </div>
     </div>
@@ -638,7 +643,23 @@ function ColourStudio({ colors, role, setRole, onChange, onGenerate, onSave }) {
 }
 
 /* ================================== sections ================================== */
-function GenericSection({ id, label, values, setValue, version, onAction }) {
+function GenericSection({ id, label, values, setValue, version, onAction, bridge, t }) {
+  const [languageOptions, setLanguageOptions] = useState([]);
+  useEffect(() => {
+    if (id !== "language" || typeof bridge?.getLanguages !== "function") return;
+    bridge.getLanguages((raw) => {
+      try {
+        const parsed = JSON.parse(raw || "[]");
+        setLanguageOptions(Array.isArray(parsed) ? parsed.filter(
+          (item) => typeof item.value === "string" && typeof item.label === "string",
+        ) : []);
+      } catch (error) {
+        console.error("Could not load supported languages:", error);
+        setLanguageOptions([]);
+      }
+    });
+  }, [bridge, id]);
+
   return (
     <div className="sv-page">
       <h2 className="sv-h2">{label}</h2>
@@ -646,16 +667,17 @@ function GenericSection({ id, label, values, setValue, version, onAction }) {
       {SCHEMA[id].map((r) => {
         const k = `${id}.${r.key}`, v = values[k];
         return (
-          <Row key={k} label={r.label} hint={r.hint}>
-            {r.type === "toggle" && <Switch checked={!!v} label={r.label} onChange={(x) => setValue(k, x)} />}
-            {r.type === "choice" && <Chips options={r.options} value={v} label={r.label} onChange={(x) => setValue(k, x)} />}
+          <Row key={k} label={t(r.label)} hint={t(r.hint || "")}>
+            {r.type === "toggle" && <Switch checked={!!v} label={t(r.label)} onChange={(x) => setValue(k, x)} />}
+            {r.type === "choice" && <Chips options={r.options} value={v} label={t(r.label)} t={t} onChange={(x) => setValue(k, x)} />}
             {r.type === "select" && (
-              <select className="sv-select" aria-label={r.label} value={v} onChange={(e) => setValue(k, e.target.value)}>
-                {r.options.map((o) => <option key={o}>{o}</option>)}
+              <select className="sv-select" aria-label={t(r.label)} value={v} onChange={(e) => setValue(k, e.target.value)}>
+                {(id === "language" && r.key === "lang" ? languageOptions : r.options.map((o) => ({ value: o, label: t(o) })))
+                  .map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             )}
-            {r.type === "slider" && <Slider value={v} min={r.min} max={r.max} step={r.step} unit={r.unit} label={r.label} onChange={(x) => setValue(k, x)} />}
-            {r.type === "action" && <BubbleButton onClick={() => onAction?.(k)}>{r.button}</BubbleButton>}
+            {r.type === "slider" && <Slider value={v} min={r.min} max={r.max} step={r.step} unit={r.unit} label={t(r.label)} onChange={(x) => setValue(k, x)} />}
+            {r.type === "action" && <BubbleButton onClick={() => onAction?.(k)}>{t(r.button)}</BubbleButton>}
             {r.type === "info" && <span>{version}</span>}
           </Row>
         );
@@ -691,6 +713,8 @@ export default function Settings({ bridge, onApply, onClose, onAction, version =
   const [toast, setToast] = useState(false);
   const [applyError, setApplyError] = useState("");
   const scroller = useRef(null), studio = useRef(null);
+  const locale = d.values?.["language.lang"] || "en";
+  const t = useLocalization(bridge, locale);
 
   // Await async settings load
   useEffect(() => {
@@ -720,6 +744,10 @@ export default function Settings({ bridge, onApply, onClose, onAction, version =
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(false), 2000); return () => clearTimeout(t); }, [toast]);
 
   const set = (patch) => setD((p) => ({ ...p, ...patch }));
+  const setCardEffect = (key, value) => setD((p) => ({
+    ...p,
+    cardEffects: { ...DEFAULTS.cardEffects, ...p.cardEffects, [key]: value },
+  }));
   const setValue = (k, v) => setD((p) => ({ ...p, values: { ...p.values, [k]: v } }));
   const setColor = (r, hex) => setD((p) => ({ ...p, themeId: "custom", colors: { ...p.colors, [r]: hex } }));
   const chooseTheme = (t) => setD((p) => ({ ...p, themeId: t.id, colors: themeColors(t) }));
@@ -734,7 +762,7 @@ export default function Settings({ bridge, onApply, onClose, onAction, version =
   const apply = async () => {
     setApplyError("");
     if (!bridge || typeof bridge.apply_settings !== "function") {
-      setApplyError("Settings bridge is unavailable; changes were not saved.");
+      setApplyError(t("Settings bridge is unavailable; changes were not saved."));
       return;
     }
     try {
@@ -743,7 +771,7 @@ export default function Settings({ bridge, onApply, onClose, onAction, version =
       });
       const result = JSON.parse(raw || "{}");
       if (result.status !== "success") {
-        setApplyError(result.message || "Settings could not be saved.");
+        setApplyError(t(result.message || "Settings could not be saved."));
         return;
       }
       setApplied(d);
@@ -751,7 +779,7 @@ export default function Settings({ bridge, onApply, onClose, onAction, version =
       setToast(true);
     } catch (error) {
       logger.error("Settings apply failed: " + error.message);
-      setApplyError(error.message || "Settings could not be saved.");
+      setApplyError(t(error.message || "Settings could not be saved."));
     }
   };
   const restore = () => setD((p) => ({ ...DEFAULTS, customThemes: p.customThemes }));
@@ -764,8 +792,8 @@ export default function Settings({ bridge, onApply, onClose, onAction, version =
   };
 
   const q = query.trim().toLowerCase();
-  const results = q ? INDEX.filter((r) => `${r.label} ${r.hint} ${r.section}`.toLowerCase().includes(q)) : null;
-  const sectionLabel = (id) => SECTIONS.find(([s]) => s === id)[1];
+  const results = q ? INDEX.filter((r) => `${r.label} ${t(r.label)} ${r.hint} ${t(r.hint)} ${r.section}`.toLowerCase().includes(q)) : null;
+  const sectionLabel = (id) => t(SECTIONS.find(([s]) => s === id)[1]);
 
   const themeList = [...THEMES, ...d.customThemes];
   const presetHit = ACCENTS.some(([, a]) => a === c.accent);
@@ -777,95 +805,115 @@ export default function Settings({ bridge, onApply, onClose, onAction, version =
   };
 
   return (
-    <div className={`sv${d.reduce ? " sv--reduce" : ""}${d.animations ? "" : " sv--noanim"}${light ? " sv--light" : ""}`} style={rootVars}>
+    <div className={`sv${d.reduce ? " sv--reduce" : ""}${d.animations ? "" : " sv--noanim"}${light ? " sv--light" : ""}`}
+      style={rootVars} lang={locale} dir={isRtlLocale(locale) ? "rtl" : "ltr"}>
       <span className="sv-orb sv-orb--a" /><span className="sv-orb sv-orb--b" /><span className="sv-orb sv-orb--c" />
 
       <header className="sv-glass sv-head">
-        <h1 className="sv-title">Settings</h1>
+        <h1 className="sv-title">{t("Settings")}</h1>
         <label className="sv-search">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
-          <input type="search" placeholder="Search settings" aria-label="Search settings" value={query}
+          <input type="search" placeholder={t("Search settings")} aria-label={t("Search settings")} value={query}
             onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQuery("")} />
         </label>
-        {onClose && <BubbleButton aria-label="Close settings" onClick={onClose}>✕</BubbleButton>}
+        {onClose && <BubbleButton aria-label={t("Close settings")} onClick={onClose}>✕</BubbleButton>}
       </header>
 
       <div className="sv-body">
-        <aside className="sv-glass sv-side"><SideNav items={SECTIONS} value={section} onChange={(s) => { setSection(s); setQuery(""); }} /></aside>
+        <aside className="sv-glass sv-side"><SideNav items={SECTIONS} value={section} t={t} onChange={(s) => { setSection(s); setQuery(""); }} /></aside>
 
         <main className="sv-glass sv-main">
           <div className="sv-scroll" ref={scroller}>
             {results ? (
               <div className="sv-page">
-                <h2 className="sv-h2">Search results</h2>
-                {results.length === 0 && <p className="sv-sub">No settings match “{query}”. Try a shorter word.</p>}
+                <h2 className="sv-h2">{t("Search results")}</h2>
+                {results.length === 0 && <p className="sv-sub">{t("No settings match “{query}”. Try a shorter word.").replace("{query}", query)}</p>}
                 {results.map((r) => (
                   <button key={r.section + r.label} type="button" className="sv-row" style={{ width: "100%", color: "inherit", font: "inherit", textAlign: "left", cursor: "pointer" }}
                     onClick={() => { setSection(r.section); setQuery(""); }}>
-                    <div><b>{r.label}</b><small>{sectionLabel(r.section)}</small></div>
+                    <div><b>{t(r.label)}</b><small>{sectionLabel(r.section)}</small></div>
                   </button>
                 ))}
               </div>
             ) : section === "appearance" ? (
               <div className="sv-page">
-                <h2 className="sv-h2">Appearance &amp; Personalization</h2>
-                <p className="sv-sub">Changes preview here instantly. Press Apply to keep them.</p>
+                <h2 className="sv-h2">{t("Appearance & Personalization")}</h2>
+                <p className="sv-sub">{t("Changes preview here instantly. Press Apply to keep them.")}</p>
 
-                <h3 className="sv-h3">Theme</h3>
+                <h3 className="sv-h3">{t("Theme")}</h3>
                 <p className="sv-hint">
-                  Popular themes{d.themeId === "custom" ? " · you are using an unsaved custom theme" : ""}
+                  {t("Popular themes")}{d.themeId === "custom" ? t(" · you are using an unsaved custom theme") : ""}
                 </p>
                 <div className="sv-themegrid">
-                  {themeList.map((t) => (
-                    <ThemeCard key={t.id} t={t} selected={d.themeId === t.id} onSelect={() => chooseTheme(t)}
-                      onDelete={t.id.startsWith("c") ? () => deleteTheme(t.id) : undefined} />
+                  {themeList.map((theme) => (
+                    <ThemeCard key={theme.id} t={theme} selected={d.themeId === theme.id} translate={t} onSelect={() => chooseTheme(theme)}
+                      onDelete={theme.id.startsWith("c") ? () => deleteTheme(theme.id) : undefined} />
                   ))}
                 </div>
 
-                <h3 className="sv-h3">Accent colour</h3>
-                <p className="sv-hint">Used for highlights, toggles and the active tab.</p>
+                <h3 className="sv-h3">{t("Accent colour")}</h3>
+                <p className="sv-hint">{t("Used for highlights, toggles and the active tab.")}</p>
                 <div className="sv-swatches">
                   {ACCENTS.map(([n, a, s]) => (
                     <div className="sv-swatchcol" key={n}>
-                      <button type="button" className="sv-swatch" aria-label={`${n} accent`} aria-pressed={c.accent === a} style={{ "--c": a }} onClick={() => setAccent(a, s)} />
-                      {n}
+                      <button type="button" className="sv-swatch" aria-label={`${t(n)} ${t("accent")}`} aria-pressed={c.accent === a} style={{ "--c": a }} onClick={() => setAccent(a, s)} />
+                      {t(n)}
                     </div>
                   ))}
                   <div className="sv-swatchcol">
-                    <button type="button" className="sv-swatch sv-swatch--custom" aria-label="Custom accent colour" aria-pressed={!presetHit}
+                    <button type="button" className="sv-swatch sv-swatch--custom" aria-label={t("Custom accent colour")} aria-pressed={!presetHit}
                       onClick={() => { setRole("accent"); studio.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }} />
-                    Custom
+                    {t("Custom")}
                   </div>
                 </div>
 
-                <h3 className="sv-h3">Colour studio</h3>
-                <p className="sv-hint">Pick or mix any colour for the accent, background, surface or text.</p>
+                <h3 className="sv-h3">{t("Colour studio")}</h3>
+                <p className="sv-hint">{t("Pick or mix any colour for the accent, background, surface or text.")}</p>
                 <div ref={studio}>
-                  <ColourStudio colors={c} role={role} setRole={setRole} onChange={setColor} onGenerate={generate} onSave={saveTheme} />
+                  <ColourStudio colors={c} role={role} setRole={setRole} onChange={setColor} onGenerate={generate} onSave={saveTheme} t={t} />
                 </div>
 
-                <h3 className="sv-h3">Interface effects</h3>
+                <h3 className="sv-h3">{t("Interface effects")}</h3>
                 <p className="sv-hint" />
-                <Row label="Glass intensity" hint="Blur and transparency of panels">
-                  <Slider value={d.glass} min={0} max={100} unit="%" label="Glass intensity" onChange={(v) => set({ glass: v })} />
+                <Row label={t("Glass intensity")} hint={t("Blur and transparency of panels")}>
+                  <Slider value={d.glass} min={0} max={100} unit="%" label={t("Glass intensity")} onChange={(v) => set({ glass: v })} />
                 </Row>
-                <Row label="Animations" hint="Bubbles, wobble and motion">
-                  <Switch checked={d.animations} label="Animations" onChange={(v) => set({ animations: v })} />
+                <Row label={t("Animations")} hint={t("Bubbles, wobble and motion")}>
+                  <Switch checked={d.animations} label={t("Animations")} onChange={(v) => set({ animations: v })} />
                 </Row>
-                <Row label="Reduce effects" hint="Flat panels with no blur, for older machines">
-                  <Switch checked={d.reduce} label="Reduce effects" onChange={(v) => set({ reduce: v })} />
+                <Row label={t("Reduce effects")} hint={t("Flat panels with no blur, for older machines")}>
+                  <Switch checked={d.reduce} label={t("Reduce effects")} onChange={(v) => set({ reduce: v })} />
+                </Row>
+
+                <h3 className="sv-h3">{t("Collectible card effects")}</h3>
+                <p className="sv-hint">{t("Tier styling and effects only play after an intentional tier change.")}</p>
+                <Row label={t("Holographic card effects")} hint={t("Pointer-driven light and tier-tinted foil")}>
+                  <Switch checked={d.cardEffects.holographic} label={t("Holographic card effects")}
+                    onChange={(v) => setCardEffect("holographic", v)} />
+                </Row>
+                <Row label={t("Tier reveal")} hint={t("Briefly highlight a newly assigned tier")}>
+                  <Switch checked={d.cardEffects.tierReveal} label={t("Tier reveal")}
+                    onChange={(v) => setCardEffect("tierReveal", v)} />
+                </Row>
+                <Row label={t("Tier evolution")} hint={t("Show a compact evolution panel after a tier change")}>
+                  <Switch checked={d.cardEffects.tierEvolution} label={t("Tier evolution")}
+                    onChange={(v) => setCardEffect("tierEvolution", v)} />
+                </Row>
+                <Row label={t("Tier sound effects")} hint={t("Play a short synthesized cue; off by default")}>
+                  <Switch checked={d.cardEffects.sound} label={t("Tier sound effects")}
+                    onChange={(v) => setCardEffect("sound", v)} />
                 </Row>
               </div>
             ) : (
-              <GenericSection key={section} id={section} label={sectionLabel(section)} values={d.values} setValue={setValue} version={version} onAction={handleAction} />
+              <GenericSection key={section} id={section} label={sectionLabel(section)} values={d.values} setValue={setValue} version={version} onAction={handleAction} bridge={bridge} t={t} />
             )}
           </div>
 
           <footer className="sv-foot">
-            <BubbleButton onClick={restore}>Restore Defaults</BubbleButton>
+            <BubbleButton onClick={restore}>{t("Restore Defaults")}</BubbleButton>
             <div className="sv-foot-r">
-              {applyError ? <span className="sv-dirty" role="alert">{applyError}</span> : toast ? <span className="sv-toast" role="status">Settings applied</span> : dirty && <span className="sv-dirty">Unsaved changes</span>}
-              <BubbleButton variant="accent" onClick={apply} disabled={!dirty} style={{ opacity: dirty ? 1 : 0.5 }}>Apply</BubbleButton>
+              {applyError ? <span className="sv-dirty" role="alert">{applyError}</span> : toast ? <span className="sv-toast" role="status">{t("Settings applied")}</span> : dirty && <span className="sv-dirty">{t("Unsaved changes")}</span>}
+              <BubbleButton variant="accent" onClick={apply} disabled={!dirty} style={{ opacity: dirty ? 1 : 0.5 }}>{t("Apply")}</BubbleButton>
             </div>
           </footer>
         </main>

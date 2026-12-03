@@ -67,22 +67,30 @@ _CATEGORY_COLORS = {
 }
 
 
-def _personal_dates(item: Any) -> list[date]:
-    """Return unique, parseable user-progress dates stored on a model."""
+def _personal_dates(item: Any) -> list[tuple[str, date]]:
+    """Return parseable personal date fields without inferring history."""
     if hasattr(item, "first_watched"):
-        names = ("first_watched", "last_watched", "completed_date")
+        names = (
+            ("first_watched", "Started"),
+            ("last_watched", "Last progress"),
+            ("completed_date", "Completed"),
+        )
     else:
-        names = ("first_read", "last_read", "completed_date")
-    found: set[date] = set()
-    for name in names:
+        names = (
+            ("first_read", "Started"),
+            ("last_read", "Last progress"),
+            ("completed_date", "Completed"),
+        )
+    found: list[tuple[str, date]] = []
+    for name, label in names:
         raw = str(getattr(item, name, "") or "").strip()
         if not raw:
             continue
         try:
-            found.add(date.fromisoformat(raw[:10]))
+            found.append((label, date.fromisoformat(raw[:10])))
         except ValueError:
             continue
-    return sorted(found)
+    return found
 
 
 def _item_format(item: Any, category: str) -> str:
@@ -103,9 +111,9 @@ def build_dashboard_data(
 ) -> dict[str, Any]:
     """Build complete, zero-filled chart data from supplied library records.
 
-    ``activity_window='12m'`` includes only entries with a recorded personal
-    progress date in the last 365 days. Missing or invalid dates are never
-    inferred from metadata or database row IDs.
+    ``activity_window='12m'`` filters personal activity events to the last 365
+    calendar days. Library metrics remain based on every record matching the
+    other slicers, and missing dates are never inferred.
     """
     anime_rows = list(animes or ())
     literature_rows = list(literature or ())
@@ -113,13 +121,13 @@ def build_dashboard_data(
     records.extend((str(getattr(item, "category", MEDIA_MANGA)), item) for item in literature_rows)
 
     reference_day = today or date.today()
-    cutoff = reference_day - timedelta(days=365) if activity_window == "12m" else None
+    cutoff = reference_day - timedelta(days=364) if activity_window == "12m" else None
     selected_category = str(category or "all").casefold()
     selected_status = str(status or "all").casefold()
     selected_format = str(media_format or "all").casefold()
     selected_genre = str(genre or "all").casefold()
 
-    selected: list[tuple[str, Any, list[date]]] = []
+    selected: list[tuple[str, Any]] = []
     for record_category, item in records:
         if selected_category not in ("all", "") and record_category.casefold() != selected_category:
             continue
@@ -132,10 +140,7 @@ def build_dashboard_data(
         item_genres = [str(value).strip() for value in (getattr(item, "genres", ()) or ()) if str(value).strip()]
         if selected_genre not in ("all", "") and not any(value.casefold() == selected_genre for value in item_genres):
             continue
-        activity_dates = _personal_dates(item)
-        if cutoff is not None and not any(cutoff <= value <= reference_day for value in activity_dates):
-            continue
-        selected.append((record_category, item, activity_dates))
+        selected.append((record_category, item))
 
     by_category = {key: 0 for key in CATEGORIES}
     status_counts = {key: 0 for key in STATUSES}
@@ -146,12 +151,14 @@ def build_dashboard_data(
     release_years: Counter[int] = Counter()
     timeline: Counter[str] = Counter()
     heatmap: Counter[tuple[int, int]] = Counter()
+    activity_events: list[dict[str, Any]] = []
+    activity_record_indexes: set[int] = set()
     bubbles: Counter[tuple[str, str]] = Counter()
     favorites = 0
     anime_scores: list[float] = []
     episodes_total = episodes_watched = chapters_total = chapters_read = 0
 
-    for record_category, item, activity_dates in selected:
+    for record_category, item in selected:
         by_category[record_category] = by_category.get(record_category, 0) + 1
         item_status = str(getattr(item, "status", "") or "")
         if item_status in status_counts:
@@ -166,12 +173,6 @@ def build_dashboard_data(
         for item_genre in unique_genres:
             genre_counts[item_genre] += 1
             bubbles[(record_category, item_genre)] += 1
-        for event_date in activity_dates:
-            if cutoff is not None and not (cutoff <= event_date <= reference_day):
-                continue
-            month_key = event_date.strftime("%Y-%m")
-            timeline[month_key] += 1
-            heatmap[(event_date.year, event_date.month)] += 1
         year = getattr(item, "season_year", None)
         if not year:
             aired = str(getattr(item, "aired_from", "") or "")
@@ -192,12 +193,28 @@ def build_dashboard_data(
         chapters_total += int(getattr(item, "chapters", 0) or 0) if record_category != MEDIA_ANIME else 0
         chapters_read += int(getattr(item, "chapters_read", 0) or 0) if record_category != MEDIA_ANIME else 0
 
+    for index, (record_category, item) in enumerate(selected):
+        for label, event_date in _personal_dates(item):
+            if cutoff is not None and not (cutoff <= event_date <= reference_day):
+                continue
+            month_key = event_date.strftime("%Y-%m")
+            timeline[month_key] += 1
+            heatmap[(event_date.year, event_date.month)] += 1
+            activity_record_indexes.add(index)
+            activity_events.append({
+                "date": event_date.isoformat(),
+                "label": label,
+                "title": str(getattr(item, "title", "") or ""),
+                "category": record_category,
+            })
+    activity_events.sort(key=lambda event: event["date"], reverse=True)
+
     bubble_rows = [
         {"category": cat, "genre": item_genre, "count": count}
         for (cat, item_genre), count in sorted(bubbles.items(), key=lambda pair: (-pair[1], pair[0]))[:24]
     ]
     return {
-        "records": [(cat, item) for cat, item, _ in selected],
+        "records": selected,
         "total": len(selected),
         "by_category": by_category,
         "status_counts": status_counts,
@@ -208,6 +225,18 @@ def build_dashboard_data(
         "release_years": dict(sorted(release_years.items())),
         "timeline": dict(sorted(timeline.items())),
         "heatmap": dict(heatmap),
+        "activity": activity_events[:8],
+        "personal_activity": {
+            "recorded_items": len(activity_record_indexes),
+            "recorded_events": sum(timeline.values()),
+            "starts": sum(event["label"] == "Started" for event in activity_events),
+            "last_progress_dates": sum(event["label"] == "Last progress" for event in activity_events),
+            "completion_dates": sum(event["label"] == "Completed" for event in activity_events),
+            "active_items": sum(
+                str(getattr(item, "status", "") or "").casefold() == "watching"
+                for _, item in selected
+            ),
+        },
         "bubbles": bubble_rows,
         "funnel": {key: status_counts[key] for key in STATUSES},
         "favorites": favorites,
@@ -917,19 +946,14 @@ class DashboardPanel(QFrame):
                 label.setToolTip(label.text())
                 self._up_next_layout.addWidget(label)
         self._clear_layout(self._recent_layout, keep_title=True)
-        activities: list[tuple[str, str, str]] = []
-        for category, rows in ((MEDIA_ANIME, animes), ("literature", literature)):
-            for item in rows:
-                for attr in (("last_watched", "completed_date") if category == MEDIA_ANIME else ("last_read", "completed_date")):
-                    stamp = str(getattr(item, attr, "") or "")
-                    if stamp:
-                        activities.append((stamp, getattr(item, "title", "Untitled"), attr.replace("_", " ").title()))
-        activities.sort(key=lambda row: row[0], reverse=True)
+        activities = self._analytics_data.get("activity", [])
         if not activities:
             self._add_empty(self._recent_layout, "No personal activity dates are recorded for these filters.")
         else:
-            for stamp, title, action in activities[:8]:
-                label = QLabel(f"{stamp}  ·  {action}  ·  {title}")
+            for activity in activities:
+                label = QLabel(
+                    f"{activity['date']}  ·  {activity['label']}  ·  {activity['title']}"
+                )
                 label.setWordWrap(True)
                 label.setMinimumWidth(0)
                 label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)

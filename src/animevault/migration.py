@@ -10,6 +10,7 @@ The score → tier conversion is *never* automatic; see
 v2 — personal tier system (anime).
 v3 — literature (manga / manhwa / manhua) support, in its own table so
     the existing anime rows, tiers and poster paths are untouched.
+v4 — nullable status-change timestamps for reliable status-age searches.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from animevault.tiers import DEFAULT_SCORE_TO_TIER, score_to_tier
 
 logger = logging.getLogger(__name__)
 
-TARGET_SCHEMA_VERSION = 3
+TARGET_SCHEMA_VERSION = 4
 
 
 # ── Helpers ───────────────────────────────────────────────────────
@@ -203,9 +204,18 @@ def migrate_to_v3(conn: sqlite3.Connection) -> bool:
     return True
 
 
+def migrate_to_v4(conn: sqlite3.Connection) -> bool:
+    """v3 → v4: add status-change timestamps without historical backfills."""
+    changed = False
+    changed |= _add_column_if_missing(conn, "anime", "status_changed_at", "TEXT")
+    changed |= _add_column_if_missing(conn, "literature", "status_changed_at", "TEXT")
+    return changed
+
+
 _MIGRATIONS = {
     2: migrate_to_v2,
     3: migrate_to_v3,
+    4: migrate_to_v4,
 }
 
 

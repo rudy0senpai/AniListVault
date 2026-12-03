@@ -100,6 +100,8 @@ def test_dashboard_adapter_preserves_anime_and_marks_invalid_literature_category
     assert records[1]["media_type"] == "unknown"
     assert records[1]["score"] is None
     assert records[1]["year"] is None
+    assert records[0]["studios"] == []
+    assert records[1]["authors"] == []
 
 
 class FakeOwner(QObject):
@@ -107,6 +109,7 @@ class FakeOwner(QObject):
         super().__init__()
         self.selected = []
         self.opened = []
+        self.dashboard_query = None
 
     def _on_web_selection_changed(self, records):
         self.selected = records
@@ -114,6 +117,54 @@ class FakeOwner(QObject):
     def _on_details(self, record):
         self.opened.append(record)
 
+    def _apply_dashboard_filters(self, filters, ranking):
+        self.dashboard_query = (filters, ranking)
+
+
+def test_dashboard_adapter_preserves_studios_authors_and_artists():
+    anime = Anime(id=70, title="Studio title", studios=["Studio A"])
+    literature = Literature(
+        id=71,
+        title="Written title",
+        category="manga",
+        authors=["Writer"],
+        artists=["Artist"],
+    )
+
+    records = dashboard_records([anime, literature])
+
+    assert records[0]["studios"] == ["Studio A"]
+    assert records[1]["authors"] == ["Writer"]
+    assert records[1]["artists"] == ["Artist"]
+
+
+def test_dashboard_bridge_uses_full_cache_and_applies_validated_library_query():
+    owner = FakeOwner()
+    anime = Anime(id=72, title="Anime", genres=["Action"])
+    literature = Literature(id=73, title="Manga", category="manga", genres=["Action"])
+    owner._media_cache = ([anime], [literature])
+    bridge = LibraryBridge(owner)
+    bridge.replace_library([anime])
+
+    dashboard = json.loads(bridge.getDashboard("{}"))
+    assert dashboard["kpis"]["total"] == 2
+    assert dashboard["radial"]["allCount"] == 2
+
+    result = json.loads(bridge.applyDashboardFilters(json.dumps({
+        "filters": {"media": "manga", "genre": ["Action"]},
+        "ranking": "title_asc",
+    })))
+    assert result == {"ok": True}
+    assert owner.dashboard_query == (
+        {"media": "manga", "genre": ["Action"]},
+        "title_asc",
+    )
+
+    invalid = json.loads(bridge.applyDashboardFilters(json.dumps({
+        "filters": {"media": ["anime"]},
+        "ranking": "unsupported",
+    })))
+    assert invalid["ok"] is False
 
 def test_bridge_returns_cached_library_and_routes_selection_and_open():
     owner = FakeOwner()
@@ -170,6 +221,32 @@ def test_bridge_replace_library_uses_upsert_for_data_only_changes():
 
     cached = json.loads(bridge.getLibrary())
     assert [item["id"] for item in cached] == ["anime:41", "anime:42"]
+
+
+def test_bridge_batches_multiple_card_updates_and_selection_changes():
+    owner = FakeOwner()
+    bridge = LibraryBridge(owner)
+    first = Anime(id=43, title="First batch item", status="watching")
+    second = Anime(id=44, title="Second batch item", status="watching")
+    events = []
+    bridge.libraryChanged.connect(events.append)
+
+    bridge.replace_library([first, second])
+    events.clear()
+    first.status = "completed"
+    second.status = "completed"
+    bridge.replace_library([first, second])
+
+    assert len(events) == 1
+    update = json.loads(events[0])
+    assert update["type"] == "upsert_many"
+    assert {item["id"] for item in update["items"]} == {"anime:43", "anime:44"}
+
+    bridge.setSelectedMany(json.dumps(["anime:43", "anime:44"]), True)
+    assert {record.id for record in owner.selected} == {43, 44}
+    assert json.loads(bridge.getSelectedIds()) == ["anime:43", "anime:44"]
+    bridge.clearSelected()
+    assert owner.selected == []
 
 
 def test_bridge_replace_library_resets_when_membership_or_order_changes():

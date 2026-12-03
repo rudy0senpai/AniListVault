@@ -5,10 +5,10 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from PySide6.QtCore import QObject, QUrl, QUrlQuery, QTimer, Signal, Slot
-from PySide6.QtGui import QCursor, QColor
+from PySide6.QtGui import QAction, QCursor, QColor
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -17,36 +17,71 @@ from PySide6.QtWidgets import QMenu, QMessageBox
 logger = logging.getLogger(__name__)
 
 
-def dashboard_records() -> list[dict[str, Any]]:
-    """Read current model records through AnimeVault's existing data layer."""
+def dashboard_records(records: Iterable[Any] | None = None) -> list[dict[str, Any]]:
+    """Map persisted models or the current library cache into dashboard rows."""
     from animevault.models.anime import Anime
     from animevault.models.literature import Literature
 
-    records = []
-    for item in Anime.all():
-        records.append({
-            "id": f"anime:{item.id}", "title": item.title, "media_type": "anime",
-            "format": item.media_type, "status": item.status, "tier": item.tier,
-            "favorite": item.favorite, "progress": item.episodes_watched, "total": item.episodes,
-            "genres": item.genres or [], "year": item.season_year, "score": item.score,
-            "first_date": item.first_watched, "last_date": item.last_watched,
-            "completed_date": item.completed_date,
+    if records is None:
+        rows = [*Anime.all(), *Literature.all()]
+    else:
+        rows = list(records)
+
+    dashboard_rows = []
+    for item in rows:
+        if isinstance(item, Literature) or hasattr(item, "category"):
+            category = str(_value(item, "category", "") or "").casefold()
+            media_type = category if category in {"manga", "manhwa", "manhua"} else "unknown"
+            started_at = str(_value(item, "started_at", "") or "")
+            ended_at = str(_value(item, "ended_at", "") or "")
+            dashboard_rows.append({
+                "id": f"{media_type}:{_value(item, 'id', '')}",
+                "title": _value(item, "title", ""),
+                "media_type": media_type,
+                "format": _value(item, "format", ""),
+                "status": _value(item, "status", ""),
+                "tier": _value(item, "tier"),
+                "favorite": _value(item, "favorite", False),
+                "progress": _value(item, "chapters_read", 0),
+                "total": _value(item, "chapters", 0),
+                "genres": _value(item, "genres", []) or [],
+                "authors": _value(item, "authors", []) or [],
+                "artists": _value(item, "artists", []) or [],
+                "year": int(started_at[:4]) if started_at[:4].isdigit() else None,
+                "score": None,
+                "first_date": _value(item, "first_read"),
+                "last_date": _value(item, "last_read"),
+                "completed_date": _value(item, "completed_date"),
+                "poster_present": bool(_value(item, "cover_url") or _value(item, "cover_path")),
+                "description_present": bool(str(_value(item, "synopsis", "") or "").strip()),
+                "release_date": bool(started_at or ended_at),
+            })
+            continue
+
+        aired_from = str(_value(item, "aired_from", "") or "")
+        year = _value(item, "season_year") or (int(aired_from[:4]) if aired_from[:4].isdigit() else None)
+        dashboard_rows.append({
+            "id": f"anime:{_value(item, 'id', '')}",
+            "title": _value(item, "title", ""),
+            "media_type": "anime",
+            "format": _value(item, "media_type", ""),
+            "status": _value(item, "status", ""),
+            "tier": _value(item, "tier"),
+            "favorite": _value(item, "favorite", False),
+            "progress": _value(item, "episodes_watched", 0),
+            "total": _value(item, "episodes", 0),
+            "genres": _value(item, "genres", []) or [],
+            "studios": _value(item, "studios", []) or [],
+            "year": year,
+            "score": _value(item, "score"),
+            "first_date": _value(item, "first_watched"),
+            "last_date": _value(item, "last_watched"),
+            "completed_date": _value(item, "completed_date"),
+            "poster_present": bool(_value(item, "poster_url") or _value(item, "poster_path")),
+            "description_present": bool(str(_value(item, "synopsis", "") or "").strip()),
+            "release_date": bool(aired_from or _value(item, "aired_to")),
         })
-    for item in Literature.all():
-        category = str(item.category or "").casefold()
-        # Literature.category is normalized by the model constructor; reject
-        # accidental anime values rather than silently counting them as anime.
-        media_type = category if category in {"manga", "manhwa", "manhua"} else "unknown"
-        started_at = str(item.started_at or "")
-        records.append({
-            "id": f"{media_type}:{item.id}", "title": item.title, "media_type": media_type,
-            "format": item.format, "status": item.status, "tier": item.tier,
-            "favorite": item.favorite, "progress": item.chapters_read, "total": item.chapters,
-            "genres": item.genres or [], "year": int(started_at[:4]) if started_at[:4].isdigit() else None,
-            "score": None, "first_date": item.first_read, "last_date": item.last_read,
-            "completed_date": item.completed_date,
-        })
-    return records
+    return dashboard_rows
 
 
 def _value(record: Any, name: str, default: Any = None) -> Any:
@@ -150,7 +185,9 @@ def _status_label(record: Any, is_literature: bool) -> str:
 class LibraryBridge(QObject):
     """Fast cached reads plus UI actions routed back to MainWindow."""
     libraryChanged = Signal(str)
+    tierEvolutionRequested = Signal(str)
     dashboardChanged = Signal()
+    languageChanged = Signal(str)
     selectionChanged = Signal(int)
     selectionModeChanged = Signal(bool)
     categoryChanged = Signal(str)
@@ -176,6 +213,7 @@ class LibraryBridge(QObject):
         "about",
         "open_readme",
         "delete_selected",
+        "bulk_edit",
         "retry_failed",
         "toggle_selection_mode",
     })
@@ -187,6 +225,7 @@ class LibraryBridge(QObject):
         "clear_cache": "_on_clear_cache",
         "check_for_updates": "_on_check_for_updates",
         "view_licenses": "_on_view_licenses",
+        "bulk_edit": "_on_bulk_edit_selected",
     }
 
     def __init__(self, owner: Any) -> None:
@@ -197,6 +236,8 @@ class LibraryBridge(QObject):
         self._library_json = "[]"
         self._selected: set[str] = set()
         self._selection_mode = False
+        self._card_menu: QMenu | None = None
+        self._card_menu_record: Any = None
 
     def replace_library(self, records: list[Any]) -> None:
         """Synchronize the visible library, using targeted updates when possible."""
@@ -227,14 +268,22 @@ class LibraryBridge(QObject):
                 ensure_ascii=False,
             ))
         else:
-            # IDs and ordering are stable. Update only cards whose displayed
-            # fields changed so React can retain unaffected card nodes.
-            for card in cards:
-                if previous_cards.get(card["id"]) != card:
-                    self.libraryChanged.emit(json.dumps(
-                        {"type": "upsert", "item": card},
-                        ensure_ascii=False,
-                    ))
+            # IDs and ordering are stable. Keep React nodes in place and send
+            # a single payload for multi-record updates.
+            changed = [
+                card for card in cards
+                if previous_cards.get(card["id"]) != card
+            ]
+            if len(changed) == 1:
+                self.libraryChanged.emit(json.dumps(
+                    {"type": "upsert", "item": changed[0]},
+                    ensure_ascii=False,
+                ))
+            elif changed:
+                self.libraryChanged.emit(json.dumps(
+                    {"type": "upsert_many", "items": changed},
+                    ensure_ascii=False,
+                ))
 
         self.dashboardChanged.emit()
 
@@ -267,15 +316,54 @@ class LibraryBridge(QObject):
     def getDashboard(self, filters_json: str) -> str:
         try:
             filters = json.loads(filters_json or "{}")
-            if not isinstance(filters, dict):
-                raise ValueError("Dashboard filters must be an object")
-            allowed = {"media", "status", "format", "genre", "dates"}
-            filters = {key: value for key, value in filters.items() if key in allowed and isinstance(value, str)}
-            from animevault.ui.dashboard_stats import build_dashboard
-            return json.dumps(build_dashboard(dashboard_records(), filters), ensure_ascii=False, default=str)
+            from animevault.ui.dashboard_stats import build_dashboard, normalize_dashboard_filters
+            filters = normalize_dashboard_filters(filters)
+            media_cache = getattr(self._owner, "_media_cache", None)
+            records = (
+                [*media_cache[0], *media_cache[1]]
+                if media_cache is not None
+                else list(self._records.values())
+            )
+            return json.dumps(
+                build_dashboard(dashboard_records(records), filters),
+                ensure_ascii=False,
+                default=str,
+            )
         except Exception as exc:
             logger.exception("Dashboard data request failed")
             return json.dumps({"error": str(exc), "updatedAt": None}, ensure_ascii=False)
+
+    @Slot(str, result=str)
+    def applyDashboardFilters(self, request_json: str) -> str:
+        try:
+            request = json.loads(request_json or "{}")
+            if not isinstance(request, dict):
+                raise ValueError("Dashboard query must be an object")
+            from animevault.ui.dashboard_stats import (
+                RADIAL_RANKINGS,
+                normalize_dashboard_filters,
+            )
+            filters = normalize_dashboard_filters(request.get("filters", {}))
+            ranking = request.get("ranking", "title_asc")
+            valid_rankings = {key for key, _ in RADIAL_RANKINGS}
+            if not isinstance(ranking, str) or ranking not in valid_rankings:
+                raise ValueError("Unsupported dashboard ranking")
+            handler = getattr(self._owner, "_apply_dashboard_filters", None)
+            if not callable(handler):
+                raise ValueError("The library view cannot apply dashboard filters")
+            handler(filters, ranking)
+            return json.dumps({"ok": True})
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            logger.warning("Invalid dashboard library query: %s", exc)
+            return json.dumps({"ok": False, "error": str(exc)})
+        except Exception as exc:
+            logger.exception("Could not apply dashboard library query")
+            return json.dumps({"ok": False, "error": str(exc)})
+
+    @Slot(str, result=str)
+    def getLocalization(self, locale: str) -> str:
+        from animevault.ui.settings_service import LocalizationService
+        return json.dumps(LocalizationService.get_catalog(locale), ensure_ascii=False)
 
     @Slot()
     def refreshDashboard(self) -> None:
@@ -285,9 +373,25 @@ class LibraryBridge(QObject):
     def getCategory(self) -> str:
         return str(self._owner._category)
 
+    @Slot(result=str)
+    def getLanguage(self) -> str:
+        settings = getattr(self._owner, "_saved_settings", None)
+        from animevault.ui.settings_service import LocalizationService
+        return LocalizationService.normalize_locale(
+            getattr(settings, "language", {}).get("lang", "en")
+        )
+
     @Slot(result=int)
     def getSelectedCount(self) -> int:
         return len(self._selected)
+
+    @Slot(result=str)
+    def getSelectedIds(self) -> str:
+        return json.dumps(sorted(self._selected), ensure_ascii=False)
+
+    @Slot(result=bool)
+    def getSelectionMode(self) -> bool:
+        return self._selection_mode
 
     @Slot(result=bool)
     def getRetryAvailable(self) -> bool:
@@ -394,20 +498,44 @@ class LibraryBridge(QObject):
         record = self._records.get(record_key)
         if record is None:
             return
-        menu = QMenu(self._owner)
-        details = menu.addAction("View Details")
-        edit = menu.addAction("Edit")
-        refresh = menu.addAction("Fetch / Refresh Metadata")
-        menu.addSeparator()
-        delete = menu.addAction("Delete")
-        chosen = menu.exec(QCursor.pos())
-        if chosen == details:
+
+        menu = self._card_action_menu()
+        if menu.isVisible():
+            menu.hide()
+        self._card_menu_record = record
+        menu.popup(QCursor.pos())
+
+    def _card_action_menu(self) -> QMenu:
+        if self._card_menu is None:
+            menu = QMenu(self._owner)
+            for label, action in (
+                ("View Details", "details"),
+                ("Edit", "edit"),
+                ("Fetch / Refresh Metadata", "refresh"),
+            ):
+                menu.addAction(label).setData(action)
+            menu.addSeparator()
+            menu.addAction("Delete").setData("delete")
+            menu.triggered.connect(self._on_card_menu_action)
+            self._card_menu = menu
+        localize = getattr(self._owner, "_apply_native_localization", None)
+        if callable(localize):
+            localize()
+        return self._card_menu
+
+    @Slot(QAction)
+    def _on_card_menu_action(self, action: QAction) -> None:
+        record = self._card_menu_record
+        if record is None:
+            return
+        action_name = action.data()
+        if action_name == "details":
             self._owner._on_details(record)
-        elif chosen == edit:
+        elif action_name == "edit":
             self._owner._on_edit(record)
-        elif chosen == refresh:
+        elif action_name == "refresh":
             self._owner._on_refresh_one(record)
-        elif chosen == delete:
+        elif action_name == "delete":
             self._owner._on_delete_one(record)
 
     @Slot(str, bool)
@@ -418,6 +546,31 @@ class LibraryBridge(QObject):
             self._selected.add(record_key)
         else:
             self._selected.discard(record_key)
+        self._emit_selection_state()
+
+    @Slot(str, bool)
+    def setSelectedMany(self, record_keys_json: str, selected: bool) -> None:
+        try:
+            record_keys = json.loads(record_keys_json or "[]")
+        except json.JSONDecodeError:
+            logger.warning("Ignoring invalid selected-records payload")
+            return
+        if not isinstance(record_keys, list) or any(not isinstance(key, str) for key in record_keys):
+            logger.warning("Ignoring malformed selected-records payload")
+            return
+        existing_keys = set(record_keys).intersection(self._records)
+        if selected:
+            self._selected.update(existing_keys)
+        else:
+            self._selected.difference_update(existing_keys)
+        self._emit_selection_state()
+
+    @Slot()
+    def clearSelected(self) -> None:
+        self._selected.clear()
+        self._emit_selection_state()
+
+    def _emit_selection_state(self) -> None:
         self._owner._on_web_selection_changed(self.selected_records())
         self.selectionChanged.emit(len(self._selected))
 
@@ -470,22 +623,25 @@ class AnimeWebView(QWebEngineView):
 
     # Required slots/signals for the library bridge contract
     _LIBRARY_BRIDGE_SLOTS = [
-        "getLibrary", "getDashboard", "refreshDashboard", "getCategory",
+        "getLibrary", "getDashboard", "getLocalization", "refreshDashboard", "getCategory",
+        "applyDashboardFilters",
+        "getLanguage",
         "getSelectedCount", "getRetryAvailable", "setMenuOpen", "menuAction",
+        "getSelectedIds", "getSelectionMode", "setSelectedMany", "clearSelected",
         "openRecord", "openRecommendations", "showMenu", "setSelected",
         "setSelectionMode", "update_poster", "replace_library", "libraryChanged",
         "dashboardChanged", "selectionChanged", "selectionModeChanged",
         "categoryChanged", "retryAvailableChanged",
     ]
     _LIBRARY_BRIDGE_SIGNALS = [
-        "libraryChanged", "dashboardChanged", "selectionChanged",
+        "libraryChanged", "dashboardChanged", "languageChanged", "selectionChanged",
         "selectionModeChanged", "categoryChanged", "retryAvailableChanged",
     ]
 
     # Required settings bridge contract
     _SETTINGS_BRIDGE_SLOTS = [
         "getSettings", "setSettings", "settingsAction", "getVersion",
-        "apply_settings", "closeSettings",
+        "getLocalization", "getLanguages", "apply_settings", "closeSettings",
     ]
     _SETTINGS_BRIDGE_SIGNALS = ["settingsChanged", "settingsApplied", "actionTriggered", "closeRequested"]
 

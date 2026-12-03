@@ -108,11 +108,6 @@ class BubbleButton(QToolButton):
         self._theme = get_theme()
         self._theme.changed.connect(self._on_theme_changed)
 
-    def __del__(self) -> None:
-        try:
-            self._theme.changed.disconnect(self._on_theme_changed)
-        except Exception:
-            pass
 
     def _on_theme_changed(self) -> None:
         self._update_shadow_colours()
@@ -253,11 +248,6 @@ class SummaryPill(QFrame):
     def _on_theme_changed(self) -> None:
         self.update()
 
-    def __del__(self) -> None:
-        try:
-            self._theme.changed.disconnect(self._on_theme_changed)
-        except Exception:
-            pass
 
     def set_value(self, value: int | str) -> None:
         self.value_label.setText(str(value))
@@ -278,10 +268,14 @@ class LiquidBubbleTopBar(QFrame):
     upload_action = Signal(str)
     export_action = Signal(str)
     delete_requested = Signal()
+    selection_mode_requested = Signal(bool)
     fetch_missing_requested = Signal()
     retry_failed_requested = Signal()
     add_requested = Signal()
     search_changed = Signal(str)
+    search_submitted = Signal(str)
+    search_cleared = Signal()
+    search_mode_changed = Signal(str)
     tier_changed = Signal(str)
     status_changed = Signal(str)
     media_format_changed = Signal(str)
@@ -306,8 +300,11 @@ class LiquidBubbleTopBar(QFrame):
         self._summary_fields = tuple(summary_fields)
         self._summary_pills: dict[str, SummaryPill] = {}
         self._current_category = initial_category
+        self._search_mode = "standard"
         self._delete_button: BubbleButton | None = None
+        self._selection_button: BubbleButton | None = None
         self._retry_button: BubbleButton | None = None
+        self._search_button: BubbleButton | None = None
 
         # Subscribe to theme changes so the top bar recolours immediately.
         self._theme = get_theme()
@@ -338,7 +335,10 @@ class LiquidBubbleTopBar(QFrame):
         self.format_combo = self._format_combo
         self.sort_combo = self._sort_combo
         self.delete_button = self._delete_button
+        self.select_button = self._selection_button
         self.retry_button = self._retry_button
+        self.search_mode_combo = self._search_mode_combo
+        self.search_button = self._search_button
 
         self.setStyleSheet(self.styleSheet() + _topbar_qss())
         self.set_category(initial_category)
@@ -435,6 +435,12 @@ class LiquidBubbleTopBar(QFrame):
         self._delete_button = delete
         row.addWidget(delete)
 
+        select = BubbleButton("✓  Select", variant="normal", parent=host)
+        select.setCheckable(True)
+        select.toggled.connect(self.selection_mode_requested.emit)
+        self._selection_button = select
+        row.addWidget(select)
+
         fetch = BubbleButton("⟳  Fetch Missing Data", variant="normal", parent=host)
         fetch.clicked.connect(self.fetch_missing_requested.emit)
         row.addWidget(fetch)
@@ -479,13 +485,30 @@ class LiquidBubbleTopBar(QFrame):
 
         search = QLineEdit(host)
         search.setObjectName("BubbleSearch")
-        search.setPlaceholderText("Search Anime…")
+        search.setPlaceholderText("Search by title or keyword…")
         search.setClearButtonEnabled(True)
         search.setMinimumWidth(220)
         search.setMinimumHeight(42)
-        search.textChanged.connect(self.search_changed.emit)
+        search.textChanged.connect(self._on_search_text_changed)
+        search.returnPressed.connect(lambda: self.search_submitted.emit(search.text()))
         self._search_field = search
+        mode = QComboBox(host)
+        mode.setObjectName("BubbleSearchMode")
+        mode.addItem("Standard Search", "standard")
+        mode.addItem("Natural Language Search", "natural")
+        mode.setMinimumWidth(150)
+        mode.setMaximumWidth(190)
+        mode.setMinimumHeight(42)
+        mode.currentIndexChanged.connect(self._on_search_mode_index_changed)
+        self._search_mode_combo = mode
+        row.addWidget(mode)
         row.addWidget(search, 1)
+        search_button = BubbleButton("Search", variant="primary", parent=host)
+        search_button.setMinimumWidth(92)
+        search_button.setVisible(False)
+        search_button.clicked.connect(lambda: self.search_submitted.emit(search.text()))
+        self._search_button = search_button
+        row.addWidget(search_button)
 
         self._tier_combo = self._make_combo(tier_options, "Filter by tier")
         self._tier_combo.currentTextChanged.connect(self.tier_changed.emit)
@@ -521,6 +544,29 @@ class LiquidBubbleTopBar(QFrame):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         return scroll
+
+    def _on_search_text_changed(self, text: str) -> None:
+        if self._search_mode == "standard":
+            self.search_changed.emit(text)
+        elif not text.strip():
+            self.search_cleared.emit()
+
+    def _on_search_mode_index_changed(self, index: int) -> None:
+        mode = str(self._search_mode_combo.itemData(index) or "standard")
+        self._apply_search_mode(mode, emit=True)
+
+    def _apply_search_mode(self, mode: str, *, emit: bool) -> None:
+        if mode == self._search_mode:
+            return
+        self._search_mode = mode
+        self._search_field.setPlaceholderText(
+            "Ask about your library, e.g. completed fantasy anime rated above 8."
+            if mode == "natural"
+            else "Search by title or keyword…"
+        )
+        self._search_button.setVisible(mode == "natural")
+        if emit:
+            self.search_mode_changed.emit(mode)
 
     @staticmethod
     def _make_combo(options: Iterable[str], tooltip: str) -> QComboBox:
@@ -569,9 +615,22 @@ class LiquidBubbleTopBar(QFrame):
         self._current_category = category
         label = self.categories[category]
         self._add_button.setText(f"＋  Add {label}")
-        self._search_field.setPlaceholderText(f"Search {label}…")
+        if self._search_mode == "standard":
+            self._search_field.setPlaceholderText(f"Search {label}…")
         if emit and changed:
             self.category_changed.emit(category)
+
+    def set_search_mode(self, mode: str, *, emit: bool = True) -> None:
+        index = self._search_mode_combo.findData(mode)
+        if index < 0:
+            return
+        if emit:
+            self._search_mode_combo.setCurrentIndex(index)
+        else:
+            previous = self._search_mode_combo.blockSignals(True)
+            self._search_mode_combo.setCurrentIndex(index)
+            self._search_mode_combo.blockSignals(previous)
+            self._apply_search_mode(mode, emit=False)
     def category(self) -> str:
         return self._current_category
 
@@ -587,6 +646,14 @@ class LiquidBubbleTopBar(QFrame):
     def set_delete_enabled(self, enabled: bool) -> None:
         if self._delete_button is not None:
             self._delete_button.setEnabled(bool(enabled))
+
+    def set_selection_mode(self, enabled: bool) -> None:
+        if self._selection_button is None:
+            return
+        previous = self._selection_button.blockSignals(True)
+        self._selection_button.setChecked(bool(enabled))
+        self._selection_button.setText("✓  Selecting" if enabled else "✓  Select")
+        self._selection_button.blockSignals(previous)
 
     def set_retry_enabled(self, enabled: bool) -> None:
         if self._retry_button is not None:

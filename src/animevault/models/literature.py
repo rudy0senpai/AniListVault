@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
@@ -54,6 +55,7 @@ class Literature:
     first_read: str = ""
     last_read: str = ""
     completed_date: str = ""
+    status_changed_at: Optional[str] = None
     privacy: str = "public"
 
     # Bibliographic
@@ -134,15 +136,16 @@ class Literature:
 
         with get_connection() as conn:
             if self.id is None:
+                self.status_changed_at = self.status_changed_at or datetime.now().astimezone().isoformat()
                 cur = conn.execute(
                     """
                     INSERT INTO literature (
                         category, title, title_native, synonyms, format, status,
                         tier, rewatches, chapters_read, chapters, volumes,
                         volumes_read, favorite, notes, first_read, last_read,
-                        completed_date, privacy, origin_country
+                        completed_date, status_changed_at, privacy, origin_country
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         self.category,
@@ -162,12 +165,22 @@ class Literature:
                         self.first_read,
                         self.last_read,
                         self.completed_date,
+                        self.status_changed_at,
                         self.privacy,
                         self.origin_country,
                     ),
                 )
                 self.id = cur.lastrowid
             else:
+                previous = conn.execute(
+                    "SELECT status, status_changed_at FROM literature WHERE id = ?",
+                    (self.id,),
+                ).fetchone()
+                if previous is not None:
+                    if previous["status"] != self.status:
+                        self.status_changed_at = datetime.now().astimezone().isoformat()
+                    else:
+                        self.status_changed_at = previous["status_changed_at"]
                 conn.execute(
                     """
                     UPDATE literature
@@ -188,6 +201,7 @@ class Literature:
                            first_read      = ?,
                            last_read       = ?,
                            completed_date  = ?,
+                           status_changed_at = ?,
                            privacy         = ?,
                            origin_country  = ?
                      WHERE id = ?
@@ -210,6 +224,7 @@ class Literature:
                         self.first_read,
                         self.last_read,
                         self.completed_date,
+                        self.status_changed_at,
                         self.privacy,
                         self.origin_country,
                         self.id,
@@ -313,6 +328,7 @@ class Literature:
             first_read=_get("first_read", "") or "",
             last_read=_get("last_read", "") or "",
             completed_date=_get("completed_date", "") or "",
+            status_changed_at=_get("status_changed_at"),
             privacy=_get("privacy", "public") or "public",
             title_native=_get("title_native", "") or "",
             format=_get("format", "") or "",
@@ -380,7 +396,7 @@ class Literature:
     @staticmethod
     def find_by_provider_id(
         *, anilist_id: Optional[int] = None, kitsu_id: Optional[str] = None,
-        mal_id: Optional[int] = None,
+        mal_id: Optional[int] = None, category: Optional[str] = None,
     ) -> Optional[Literature]:
         clauses, params = [], []
         if anilist_id is not None:
@@ -394,9 +410,13 @@ class Literature:
             params.append(mal_id)
         if not clauses:
             return None
+        where = "(" + " OR ".join(clauses) + ")"
+        if category is not None:
+            where += " AND l.category = ?"
+            params.append(normalize_category(category))
         query = _SELECT_LIT.replace(
             "LEFT JOIN literature_metadata m", "JOIN literature_metadata m"
-        ) + " WHERE " + " OR ".join(clauses) + " LIMIT 1"
+        ) + " WHERE " + where + " LIMIT 1"
         with get_connection() as conn:
             row = conn.execute(query, tuple(params)).fetchone()
         return Literature.from_row(row) if row else None

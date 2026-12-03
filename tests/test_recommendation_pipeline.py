@@ -107,9 +107,9 @@ def empty_profile(genre_affinity=None):
 
 def build_engine(library, *, online_discovery=True, discover=None):
     """Create an engine whose external discovery returns *discover* (a list or
-    a callable).  The hook is injected into the engine module so it is used
-    exactly as the real :func:`discover_candidates` call site would use it."""
-    class _NoJikan:
+    a callable).  A fake AniList discovery service is injected so tests never invoke
+    the real external discovery provider."""
+    class _NoDiscoveryService:
         stats = {}
         errors = []
 
@@ -126,7 +126,7 @@ def build_engine(library, *, online_discovery=True, discover=None):
         library_items=library,
         user_hash="test",
         online_discovery=online_discovery,
-        jikan_service=_NoJikan(),
+        anilist_service=_NoDiscoveryService(),
     )
     return engine
 
@@ -161,7 +161,7 @@ def test_genre_discovery_runs_without_mal_seeds_and_uses_preference_ranking():
             assert [name.casefold() for name in genres] == ["action"]
             return [candidate, weaker]
 
-    engine = RecommendationEngine(library, user_hash="genre-only", online_discovery=True, jikan_service=Service())
+    engine = RecommendationEngine(library, user_hash="genre-only", online_discovery=True, anilist_service=Service())
     results = engine.get_recommendations()
     assert [result.title for result in results[:2]][0] == "External Action"
     action, comedy = next(result for result in results if result.title == "External Action"), next(result for result in results if result.title == "External Comedy")
@@ -184,7 +184,7 @@ def test_genre_candidates_survive_related_endpoint_failure():
         def genre_candidates(self, *args, **kwargs):
             return [candidate]
 
-    engine = RecommendationEngine(library, user_hash="partial-provider", online_discovery=True, jikan_service=Service())
+    engine = RecommendationEngine(library, user_hash="partial-provider", online_discovery=True, anilist_service=Service())
     results = engine.get_recommendations()
     summary = engine.get_preference_summary()
     assert any(result.title == "Genre Result" for result in results)

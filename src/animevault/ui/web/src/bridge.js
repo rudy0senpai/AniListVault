@@ -45,6 +45,10 @@ export function useLibrary() {
             if (event.type === "upsert" && event.item) {
               setItems((current) => current.map((item) => item.id === event.item.id ? event.item : item));
             }
+            if (event.type === "upsert_many" && Array.isArray(event.items)) {
+              const updates = new Map(event.items.map((item) => [item.id, item]));
+              setItems((current) => current.map((item) => updates.get(item.id) || item));
+            }
           });
         }
       });

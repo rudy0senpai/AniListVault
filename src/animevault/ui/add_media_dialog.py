@@ -42,7 +42,7 @@ from animevault.models.anime import VALID_STATUSES
 from animevault.models.literature import Literature
 from animevault.tiers import TIERS
 from animevault.ui.theme import ACCENT, BG_SURFACE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY
-from animevault.ui.settings_service import should_auto_complete
+from animevault.ui.settings_service import LocalizationService, should_auto_complete
 
 logger = logging.getLogger(__name__)
 
@@ -73,13 +73,14 @@ class AddMediaDialog(QDialog):
         self._category = category
         self._existing = existing
         self._literature = is_literature(category)
+        language = getattr(getattr(parent, "_saved_settings", None), "language", {}).get("lang", "English")
+        self._translations = LocalizationService.get_catalog(language)
         self._result_item = None
+        self._result_items = []
         self._search_worker = None
         self._pending_done_code = None
 
-        self.setWindowTitle(
-            f"{'Edit' if existing else 'Add'} {CATEGORY_LABELS[category]}"
-        )
+        self.setWindowTitle(f"{self._tr('Edit' if existing else 'Add')} {self._tr(CATEGORY_LABELS[category])}")
         self.setModal(True)
         self.setMinimumWidth(560)
 
@@ -96,6 +97,9 @@ class AddMediaDialog(QDialog):
         if existing is not None:
             self._load_existing(existing)
 
+    def _tr(self, text: str) -> str:
+        return self._translations.get(text, text)
+
     # ── Tabs ───────────────────────────────────────────────────────
 
     def _build_search_tab(self) -> None:
@@ -104,7 +108,7 @@ class AddMediaDialog(QDialog):
         layout.setSpacing(10)
 
         hint = QLabel(
-            f"Enter just a title — AnimeVault finds everything else."
+            self._tr("Enter just a title — AnimeVault finds everything else.")
         )
         hint.setStyleSheet(f"color:{TEXT_SECONDARY};")
         layout.addWidget(hint)
@@ -112,27 +116,40 @@ class AddMediaDialog(QDialog):
         search_row = QHBoxLayout()
         self._search_edit = QLineEdit()
         self._search_edit.setPlaceholderText(
-            f"Search {CATEGORY_LABELS[self._category]}..."
+            f"{self._tr('Search')} {self._tr(CATEGORY_LABELS[self._category])}..."
         )
         self._search_edit.returnPressed.connect(self._do_search)
         search_row.addWidget(self._search_edit, 1)
 
-        self._search_button = QPushButton("Search")
+        self._search_button = QPushButton(self._tr("Search"))
         self._search_button.setObjectName("primaryButton")
         self._search_button.clicked.connect(self._do_search)
         search_row.addWidget(self._search_button)
         layout.addLayout(search_row)
 
         self._results = QListWidget()
+        self._results.setSelectionMode(
+            QListWidget.SelectionMode.ExtendedSelection
+        )
+        self._results.itemSelectionChanged.connect(
+            self._update_add_selected_button
+        )
         self._results.itemDoubleClicked.connect(lambda _: self._accept_candidate())
         self._results.setMinimumHeight(240)
         layout.addWidget(self._results)
+
+        self._add_selected_button = QPushButton(f"{self._tr('Add Selected')} (0)")
+        self._add_selected_button.setEnabled(False)
+        self._add_selected_button.clicked.connect(
+            self._add_selected_candidates
+        )
+        layout.addWidget(self._add_selected_button)
 
         self._status_label = QLabel("")
         self._status_label.setStyleSheet(f"color:{TEXT_MUTED};")
         layout.addWidget(self._status_label)
 
-        self._tabs.addTab(page, "Search")
+        self._tabs.addTab(page, self._tr("Search"))
 
     def _build_manual_tab(self) -> None:
         page = QWidget()
@@ -141,64 +158,61 @@ class AddMediaDialog(QDialog):
         form.setContentsMargins(14, 14, 14, 14)
 
         self._title_edit = QLineEdit()
-        self._title_edit.setPlaceholderText("Required")
-        form.addRow("Title *:", self._title_edit)
+        self._title_edit.setPlaceholderText(self._tr("Required"))
+        form.addRow(self._tr("Title *:"), self._title_edit)
 
         if self._literature:
             self._category_combo = QComboBox()
-            self._category_combo.addItems(
-                [
-                    CATEGORY_LABELS["manga"],
-                    CATEGORY_LABELS["manhwa"],
-                    CATEGORY_LABELS["manhua"],
-                ]
-            )
-            self._category_combo.setCurrentText(CATEGORY_LABELS[self._category])
-            form.addRow("Category:", self._category_combo)
+            for value in ("manga", "manhwa", "manhua"):
+                self._category_combo.addItem(self._tr(CATEGORY_LABELS[value]), value)
+            self._category_combo.setCurrentIndex(self._category_combo.findData(self._category))
+            form.addRow(self._tr("Category:"), self._category_combo)
 
             self._chapters_spin = QSpinBox()
             self._chapters_spin.setRange(0, 99999)
-            form.addRow("Chapters:", self._chapters_spin)
+            form.addRow(self._tr("Chapters:"), self._chapters_spin)
 
             self._chapters_read_spin = QSpinBox()
             self._chapters_read_spin.setRange(0, 99999)
-            form.addRow("Chapters read:", self._chapters_read_spin)
+            form.addRow(self._tr("Chapters read:"), self._chapters_read_spin)
 
             self._volumes_spin = QSpinBox()
             self._volumes_spin.setRange(0, 9999)
-            form.addRow("Volumes:", self._volumes_spin)
+            form.addRow(self._tr("Volumes:"), self._volumes_spin)
         else:
             self._episodes_spin = QSpinBox()
             self._episodes_spin.setRange(0, 99999)
-            form.addRow("Episodes:", self._episodes_spin)
+            form.addRow(self._tr("Episodes:"), self._episodes_spin)
 
             self._episodes_watched_spin = QSpinBox()
             self._episodes_watched_spin.setRange(0, 99999)
-            form.addRow("Episodes watched:", self._episodes_watched_spin)
+            form.addRow(self._tr("Episodes watched:"), self._episodes_watched_spin)
 
         # Status uses literature wording when relevant.
         self._status_combo = QComboBox()
         labels = status_labels(self._category)
         for value in VALID_STATUSES:
-            self._status_combo.addItem(labels.get(value, value.title()), value)
-        form.addRow("Status:", self._status_combo)
+            self._status_combo.addItem(self._tr(labels.get(value, value.title())), value)
+        form.addRow(self._tr("Status:"), self._status_combo)
 
         self._tier_combo = _tier_combo()
-        form.addRow("Tier:", self._tier_combo)
+        form.addRow(self._tr("Tier:"), self._tier_combo)
 
-        self._favorite_check = QCheckBox("Favorite")
+        self._favorite_check = QCheckBox(self._tr("Favorite"))
         form.addRow("", self._favorite_check)
 
         self._notes_edit = QTextEdit()
         self._notes_edit.setFixedHeight(72)
-        self._notes_edit.setPlaceholderText("Personal notes…")
-        form.addRow("Notes:", self._notes_edit)
+        self._notes_edit.setPlaceholderText(self._tr("Personal notes…"))
+        form.addRow(self._tr("Notes:"), self._notes_edit)
 
-        self._tabs.addTab(page, "Manual Entry")
+        self._tabs.addTab(page, self._tr("Manual Entry"))
 
     def _build_buttons(self) -> QDialogButtonBox:
         buttons = QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         box = QDialogButtonBox(buttons)
+        box.button(QDialogButtonBox.StandardButton.Ok).setText(self._tr("OK"))
+        box.button(QDialogButtonBox.StandardButton.Cancel).setText(self._tr("Cancel"))
         box.accepted.connect(self._on_save)
         box.rejected.connect(self.reject)
         return box
@@ -212,7 +226,7 @@ class AddMediaDialog(QDialog):
             return
 
         self._results.clear()
-        self._status_label.setText("Searching…")
+        self._status_label.setText(self._tr("Searching…"))
         self._search_button.setEnabled(False)
 
         from animevault.ui.workers import LiteratureSearchWorker, SearchWorker
@@ -231,7 +245,7 @@ class AddMediaDialog(QDialog):
         worker.start()
 
     def _on_search_error(self, message: str) -> None:
-        self._status_label.setText(f"Search failed: {message}")
+        self._status_label.setText(f"{self._tr('Search failed')}: {message}")
         self._results.clear()
 
     def _on_search_worker_finished(self) -> None:
@@ -264,7 +278,7 @@ class AddMediaDialog(QDialog):
             item.setData(Qt.ItemDataRole.UserRole, meta)
             self._results.addItem(item)
         self._status_label.setText(
-            f"{len(results)} result(s)" if results else "No results found."
+            f"{len(results)} {self._tr('result(s)')}" if results else self._tr("No results found.")
         )
 
     def _on_literature_results(self, results: list) -> None:
@@ -281,7 +295,7 @@ class AddMediaDialog(QDialog):
             item.setData(Qt.ItemDataRole.UserRole, meta)
             self._results.addItem(item)
         self._status_label.setText(
-            f"{len(results)} result(s)" if results else "No results found."
+            f"{len(results)} {self._tr('result(s)')}" if results else self._tr("No results found.")
         )
 
     def _accept_candidate(self) -> None:
@@ -294,10 +308,75 @@ class AddMediaDialog(QDialog):
             return
         try:
             self._result_item = self._save_from_metadata(meta)
+            self._result_items.append(self._result_item)
         except Exception as exc:
-            QMessageBox.critical(self, "Could not save", str(exc))
+            QMessageBox.critical(self, self._tr("Could not save"), self._tr(str(exc)))
             return
         self.accept()
+
+    def _update_add_selected_button(self) -> None:
+        count = len(self._results.selectedItems())
+        self._add_selected_button.setText(f"{self._tr('Add Selected')} ({count})")
+        self._add_selected_button.setEnabled(count > 0)
+
+    def _candidate_exists(self, meta) -> bool:
+        """Check provider identity first, then an exact title match."""
+        if self._literature:
+            found = Literature.find_by_provider_id(
+                anilist_id=getattr(meta, "anilist_id", None),
+                kitsu_id=getattr(meta, "kitsu_id", None),
+                mal_id=getattr(meta, "mal_id", None),
+                category=self._category,
+            )
+            if found is not None:
+                return True
+            return Literature.find_by_title(
+                meta.display_title(), category=self._category
+            ) is not None
+
+        from animevault.models.anime import Anime
+
+        found = Anime.find_by_provider_id(
+            anilist_id=getattr(meta, "anilist_id", None),
+            mal_id=getattr(meta, "mal_id", None),
+            kitsu_id=getattr(meta, "kitsu_id", None),
+            tmdb_id=getattr(meta, "tmdb_id", None),
+            anidb_id=getattr(meta, "anidb_id", None),
+        )
+        if found is not None:
+            return True
+        return Anime.find_by_title(meta.best_title()) is not None
+
+    def _add_selected_candidates(self) -> None:
+        """Add each selected search result independently, without closing."""
+        succeeded = skipped = failed = 0
+        for result in self._results.selectedItems():
+            try:
+                meta = result.data(Qt.ItemDataRole.UserRole)
+                if meta is None:
+                    raise ValueError("Selected result has no provider metadata.")
+                if self._candidate_exists(meta):
+                    skipped += 1
+                    continue
+                item = self._save_from_metadata(meta)
+                self._result_item = item
+                self._result_items.append(item)
+                succeeded += 1
+            except Exception:
+                failed += 1
+                logger.exception("Could not add selected search result")
+
+        self._results.clearSelection()
+        self._results.setCurrentRow(-1)
+        self._update_add_selected_button()
+
+        summary = (
+            f"{self._tr('Successfully added')}: {succeeded}\n"
+            f"{self._tr('Already existed / skipped')}: {skipped}\n"
+            f"{self._tr('Failed')}: {failed}"
+        )
+        self._status_label.setText(summary.replace("\n", " · "))
+        QMessageBox.information(self, self._tr("Batch addition complete"), summary)
 
     # ── Saving ─────────────────────────────────────────────────────
 
@@ -368,10 +447,13 @@ class AddMediaDialog(QDialog):
         if self._results.currentRow() >= 0 and self._tabs.currentIndex() == 0:
             self._accept_candidate()
             return
+        if self._tabs.currentIndex() == 0 and self._result_items:
+            self.accept()
+            return
 
         title = self._title_edit.text().strip()
         if not title:
-            QMessageBox.warning(self, "Missing title", "Please enter a title.")
+            QMessageBox.warning(self, self._tr("Missing title"), self._tr("Please enter a title."))
             self._tabs.setCurrentIndex(1)
             self._title_edit.setFocus()
             return
@@ -382,7 +464,7 @@ class AddMediaDialog(QDialog):
         favorite = self._favorite_check.isChecked()
 
         if self._literature:
-            category = self._category_combo.currentText().lower()
+            category = self._category_combo.currentData()
             if self._existing is not None and isinstance(self._existing, Literature):
                 item = self._existing
                 item.category = category
@@ -419,6 +501,7 @@ class AddMediaDialog(QDialog):
             item.save()
 
         self._result_item = item
+        self._result_items.append(item)
         self.accept()
 
     # ── Existing item ──────────────────────────────────────────────
@@ -437,9 +520,7 @@ class AddMediaDialog(QDialog):
         self._notes_edit.setPlainText(getattr(item, "notes", "") or "")
 
         if self._literature and isinstance(item, Literature):
-            cat_index = self._category_combo.findText(
-                CATEGORY_LABELS.get(item.category, "Manga")
-            )
+            cat_index = self._category_combo.findData(item.category)
             if cat_index >= 0:
                 self._category_combo.setCurrentIndex(cat_index)
             self._chapters_spin.setValue(item.chapters or 0)
@@ -453,17 +534,25 @@ class AddMediaDialog(QDialog):
         self.done(QDialog.DialogCode.Accepted)
 
     def reject(self) -> None:
-        self.done(QDialog.DialogCode.Rejected)
+        result = (
+            QDialog.DialogCode.Accepted
+            if self._result_items
+            else QDialog.DialogCode.Rejected
+        )
+        self.done(result)
 
     def done(self, result: int) -> None:
         """Defer dialog completion until its search thread has stopped."""
+        if result == QDialog.DialogCode.Rejected and self._result_items:
+            result = QDialog.DialogCode.Accepted
+
         worker = self._search_worker
 
         if worker is not None and worker.isRunning():
             self._pending_done_code = int(result)
             self._search_button.setEnabled(False)
             self._status_label.setText(
-                "Waiting for the active search to finish safely..."
+                self._tr("Waiting for the active search to finish safely...")
             )
             return
 
@@ -481,10 +570,14 @@ class AddMediaDialog(QDialog):
         worker = self._search_worker
 
         if worker is not None and worker.isRunning():
-            self._pending_done_code = int(QDialog.DialogCode.Rejected)
+            self._pending_done_code = int(
+                QDialog.DialogCode.Accepted
+                if self._result_items
+                else QDialog.DialogCode.Rejected
+            )
             self._search_button.setEnabled(False)
             self._status_label.setText(
-                "Finishing the active search safely..."
+                self._tr("Finishing the active search safely...")
             )
             event.ignore()
             return
@@ -494,3 +587,7 @@ class AddMediaDialog(QDialog):
     @property
     def result_item(self):
         return self._result_item
+
+    @property
+    def result_items(self):
+        return list(self._result_items)

@@ -255,7 +255,7 @@ def _qt_app():
 
 
 def test_recommendations_window_webchannel_and_missing_dist(tmp_path, monkeypatch):
-    from PySide6.QtCore import QTimer
+    from PySide6.QtCore import QEventLoop, QTimer
     import animevault.ui.recommendations_window as rw
 
     qapp = _qt_app()
@@ -284,19 +284,33 @@ def test_recommendations_window_webchannel_and_missing_dist(tmp_path, monkeypatc
     assert win.channel.registeredObjects().get("recs") is win.bridge
 
     loaded = []
-    win.view.loadFinished.connect(lambda ok: loaded.append(ok))
+    load_loop = QEventLoop()
+    timeout = QTimer()
+    timeout.setSingleShot(True)
+
+    def on_load_finished(ok):
+        loaded.append(ok)
+        if load_loop.isRunning():
+            load_loop.quit()
+
+    win.view.loadFinished.connect(on_load_finished)
+    timeout.timeout.connect(load_loop.quit)
     win.show()
+    qapp.processEvents()
 
-    # Wait briefly for loadFinished and WebChannel init
-    for _ in range(40):
-        qapp.processEvents()
-        if loaded:
-            break
-        QTimer.singleShot(50, qapp.quit)
-        qapp.exec()
+    # WebEngine startup can be slow on a cold/offscreen test process.
+    # Wait for the actual completion signal, with a bounded timeout.
+    if not loaded:
+        timeout.start(15000)
+        load_loop.exec()
+        timeout.stop()
 
-    assert loaded == [True]
+    assert loaded == [True], (
+        f"Recommendations frontend did not load successfully within 15s: "
+        f"results={loaded}, url={win.view.url().toString()}"
+    )
     win.close()
+    qapp.processEvents()
 
     # Missing dist shows informative HTML instead of crashing
     monkeypatch.setattr(rw, "DIST", tmp_path / "nonexistent" / "index.html")

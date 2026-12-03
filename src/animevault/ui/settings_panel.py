@@ -19,7 +19,7 @@ from animevault.services.backup_service import backup_database, purge_old_backup
 from animevault.services.cache_service import CacheService, get_cache_dir
 from animevault.services.notification_service import NotificationService
 from animevault.services.update_service import UpdateService, check_for_updates, view_licenses
-from animevault.ui.settings_service import SettingsService, Settings
+from animevault.ui.settings_service import LocalizationService, SettingsService, Settings
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +99,22 @@ class SettingsBridge(QObject):
         """Return the application version."""
         from animevault import __version__
         return __version__
+
+    @Slot(str, result=str)
+    def getLocalization(self, locale: str) -> str:
+        """Return translated UI strings for a supported locale."""
+        return json.dumps(LocalizationService.get_catalog(locale), ensure_ascii=False)
+
+    @Slot(result=str)
+    def getLanguages(self) -> str:
+        """Return supported locale IDs and their native display labels."""
+        return json.dumps(
+            [
+                {"value": locale, "label": label}
+                for locale, label in LocalizationService.LANGUAGE_LABELS.items()
+            ],
+            ensure_ascii=False,
+        )
 
     @Slot()
     def checkForUpdates(self) -> tuple[bool, str]:
