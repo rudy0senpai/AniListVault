@@ -83,6 +83,8 @@ class AddMediaDialog(QDialog):
         self.setWindowTitle(f"{self._tr('Edit' if existing else 'Add')} {self._tr(CATEGORY_LABELS[category])}")
         self.setModal(True)
         self.setMinimumWidth(560)
+        self.setMinimumSize(760, 620)
+        self.resize(900, 760)
 
         self._tabs = QTabWidget()
 
@@ -93,6 +95,8 @@ class AddMediaDialog(QDialog):
 
         self._build_search_tab()
         self._build_manual_tab()
+        from animevault.ui.liquid_dialog_styles import style_add_media_dialog
+        style_add_media_dialog(self)
 
         if existing is not None:
             self._load_existing(existing)

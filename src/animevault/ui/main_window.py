@@ -1370,6 +1370,8 @@ class MainWindow(QMainWindow):
         self._progress_dialog.setWindowTitle(title_mode)
         self._progress_dialog.setWindowModality(Qt.WindowModality.WindowModal)
         self._progress_dialog.setMinimumDuration(200)
+        from animevault.ui.liquid_dialog_styles import style_bulk_progress_dialog
+        style_bulk_progress_dialog(self._progress_dialog)
 
         from animevault.services.import_tree import ImportTree
 
