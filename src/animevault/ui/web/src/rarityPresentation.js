@@ -1,102 +1,41 @@
 const PRESENTATIONS = Object.freeze({
-  SSS: Object.freeze({
-    rgb: "134, 239, 255", secondaryRgb: "255, 143, 224",
-    tertiaryRgb: "255, 222, 132", quaternaryRgb: "158, 137, 255",
-    finish: "celestial", emblem: "✦", badgeText: "#081725",
-    borderAlpha: 1, glowAlpha: 0.34, innerAlpha: 0.38, foilIdle: 0.16, foilHover: 0.88, badgeFoil: 0.3,
-  }),
-  SS: Object.freeze({
-    rgb: "239, 124, 224", secondaryRgb: "153, 114, 255",
-    tertiaryRgb: "255, 154, 207", quaternaryRgb: "112, 191, 255",
-    finish: "prism", emblem: "◈", badgeText: "#1d1029",
-    borderAlpha: 0.98, glowAlpha: 0.3, innerAlpha: 0.36, foilIdle: 0.14, foilHover: 0.84, badgeFoil: 0.28,
-  }),
-  S: Object.freeze({
-    rgb: "247, 195, 77", secondaryRgb: "255, 236, 163",
-    tertiaryRgb: "178, 112, 30", quaternaryRgb: "255, 213, 112",
-    finish: "gold", emblem: "★", badgeText: "#2b1b04",
-    borderAlpha: 0.98, glowAlpha: 0.28, innerAlpha: 0.34, foilIdle: 0.15, foilHover: 0.82, badgeFoil: 0.26,
-  }),
-  A: Object.freeze({
-    rgb: "179, 125, 255", secondaryRgb: "112, 74, 222",
-    tertiaryRgb: "228, 186, 255", quaternaryRgb: "89, 205, 255",
-    finish: "arcane", emblem: "✧", badgeText: "#ffffff",
-    borderAlpha: 0.96, glowAlpha: 0.23, innerAlpha: 0.3, foilIdle: 0.13, foilHover: 0.78, badgeFoil: 0.23,
-  }),
-  B: Object.freeze({
-    rgb: "75, 216, 232", secondaryRgb: "57, 135, 255",
-    tertiaryRgb: "187, 255, 252", quaternaryRgb: "116, 244, 255",
-    finish: "crystal", emblem: "◆", badgeText: "#061a22",
-    borderAlpha: 0.94, glowAlpha: 0.2, innerAlpha: 0.28, foilIdle: 0.12, foilHover: 0.74, badgeFoil: 0.2,
-  }),
-  C: Object.freeze({
-    rgb: "82, 163, 255", secondaryRgb: "57, 104, 224",
-    tertiaryRgb: "173, 218, 255", quaternaryRgb: "101, 238, 255",
-    finish: "blue", emblem: "◇", badgeText: "#07182a",
-    borderAlpha: 0.92, glowAlpha: 0.17, innerAlpha: 0.25, foilIdle: 0.1, foilHover: 0.7, badgeFoil: 0.17,
-  }),
-  D: Object.freeze({
-    rgb: "163, 191, 222", secondaryRgb: "98, 127, 164",
-    tertiaryRgb: "234, 244, 255", quaternaryRgb: "176, 208, 232",
-    finish: "silver", emblem: "▧", badgeText: "#101a25",
-    borderAlpha: 0.88, glowAlpha: 0.13, innerAlpha: 0.22, foilIdle: 0.08, foilHover: 0.62, badgeFoil: 0.14,
-  }),
-  E: Object.freeze({
-    rgb: "105, 120, 140", secondaryRgb: "45, 56, 73",
-    tertiaryRgb: "168, 182, 200", quaternaryRgb: "78, 91, 112",
-    finish: "steel", emblem: "◉", badgeText: "#eef2f7",
-    borderAlpha: 0.78, glowAlpha: 0.08, innerAlpha: 0.16, foilIdle: 0.04, foilHover: 0.44, badgeFoil: 0.1,
-  }),
-  F: Object.freeze({
-    rgb: "185, 57, 79", secondaryRgb: "83, 19, 37",
-    tertiaryRgb: "255, 127, 136", quaternaryRgb: "124, 21, 54",
-    finish: "evil", emblem: "⛧", badgeText: "#fff1f4",
-    borderAlpha: 0.8, glowAlpha: 0.12, innerAlpha: 0.18, foilIdle: 0.05, foilHover: 0.5, badgeFoil: 0.1,
-  }),
+  SSS: Object.freeze({ rgb: "132, 218, 255", secondary: "218, 120, 255", tertiary: "255, 238, 160", badgeText: "#13283b", finish: "prismatic", foilIdle: ".30", foilHover: ".94", emblem: "\u2739" }),
+  SS:  Object.freeze({ rgb: "218, 120, 255", secondary: "255, 170, 225", tertiary: "120, 220, 255", badgeText: "#30123e", finish: "prismatic", foilIdle: ".28", foilHover: ".91", emblem: "\u2735" }),
+  S:   Object.freeze({ rgb: "255, 205, 88", secondary: "255, 238, 166", tertiary: "204, 135, 42", badgeText: "#493008", finish: "foil", foilIdle: ".26", foilHover: ".88", emblem: "\u2734" }),
+  A:   Object.freeze({ rgb: "174, 116, 255", secondary: "222, 183, 255", tertiary: "111, 76, 210", badgeText: "#261442", finish: "foil", foilIdle: ".23", foilHover: ".82", emblem: "\u2756" }),
+  B:   Object.freeze({ rgb: "78, 218, 238", secondary: "178, 248, 255", tertiary: "45, 137, 190", badgeText: "#073746", finish: "foil", foilIdle: ".20", foilHover: ".76", emblem: "\u2727" }),
+  C:   Object.freeze({ rgb: "86, 158, 255", secondary: "185, 220, 255", tertiary: "74, 115, 206", badgeText: "#102d55", finish: "satin", foilIdle: ".16", foilHover: ".66", emblem: "\u2726" }),
+  D:   Object.freeze({ rgb: "178, 198, 215", secondary: "235, 243, 250", tertiary: "103, 130, 155", badgeText: "#273644", finish: "satin", foilIdle: ".12", foilHover: ".48", emblem: "\u25C7" }),
+  E:   Object.freeze({ rgb: "113, 128, 151", secondary: "170, 184, 198", tertiary: "48, 57, 76", badgeText: "#e8edf6", finish: "matte", foilIdle: ".07", foilHover: ".30", emblem: "\u25BD" }),
+  F:   Object.freeze({ rgb: "202, 78, 100", secondary: "235, 141, 155", tertiary: "91, 28, 45", badgeText: "#fff0f2", finish: "matte", foilIdle: ".08", foilHover: ".34", emblem: "\u2715" }),
 });
-
-const NEUTRAL = Object.freeze({
-  rgb: "174, 184, 199", secondaryRgb: "117, 131, 152",
-  tertiaryRgb: "216, 224, 234", quaternaryRgb: "117, 131, 152",
-  finish: "neutral", emblem: "✧", badgeText: "#e9edf3",
-  borderAlpha: 0.25, glowAlpha: 0.02, innerAlpha: 0.08, foilIdle: 0.03, foilHover: 0.24, badgeFoil: 0.08,
-});
-
+const NEUTRAL = Object.freeze({ rgb: "190, 198, 214", secondary: "225, 231, 239", tertiary: "112, 124, 145", badgeText: "#f4f6fb", finish: "neutral", foilIdle: ".05", foilHover: ".20", emblem: "\u25C7" });
 export function normalizeRarityTier(value) {
   const tier = String(value ?? "").trim().toUpperCase();
   return Object.prototype.hasOwnProperty.call(PRESENTATIONS, tier) ? tier : "";
 }
-
 export function rarityClass(value) {
   const tier = normalizeRarityTier(value);
   return tier ? `av-rarity--${tier}` : "av-rarity--neutral";
 }
-
 export function rarityEffectClass(value) {
   const tier = normalizeRarityTier(value);
   const finish = tier ? PRESENTATIONS[tier].finish : NEUTRAL.finish;
   return `av-rarity-finish--${finish}`;
 }
-
-export function rarityEmblem(value) {
-  const tier = normalizeRarityTier(value);
-  return tier ? PRESENTATIONS[tier].emblem : NEUTRAL.emblem;
-}
-
 export function rarityStyle(value) {
   const tier = normalizeRarityTier(value);
-  const presentation = tier ? PRESENTATIONS[tier] : NEUTRAL;
+  const p = tier ? PRESENTATIONS[tier] : NEUTRAL;
   return {
-    "--rarity-rgb": presentation.rgb,
-    "--rarity-secondary-rgb": presentation.secondaryRgb,
-    "--rarity-tertiary-rgb": presentation.tertiaryRgb,
-    "--rarity-quaternary-rgb": presentation.quaternaryRgb,
-    "--rarity-badge-text": presentation.badgeText,
-    "--rarity-border-alpha": presentation.borderAlpha,
-    "--rarity-glow-alpha": presentation.glowAlpha,
-    "--rarity-inner-alpha": presentation.innerAlpha,
-    "--rarity-foil-idle": presentation.foilIdle,
-    "--rarity-foil-hover": presentation.foilHover,
-    "--rarity-badge-foil": presentation.badgeFoil,
+    "--rarity-rgb": p.rgb,
+    "--rarity-secondary-rgb": p.secondary,
+    "--rarity-tertiary-rgb": p.tertiary,
+    "--rarity-badge-text": p.badgeText,
+    "--rarity-foil-idle": p.foilIdle,
+    "--rarity-foil-hover": p.foilHover,
   };
+}
+export function rarityEmblem(value) {
+  const tier = normalizeRarityTier(value);
+  return (tier ? PRESENTATIONS[tier] : NEUTRAL).emblem;
 }

@@ -62,32 +62,44 @@ function useSpecular(tilt = false) {
   return {
     onPointerMove(e) {
       if (e.pointerType === "touch") return;
-      const el = e.currentTarget; const r = el.getBoundingClientRect();
-      const x = e.clientX - r.left; const y = e.clientY - r.top;
-      el.style.setProperty("--mx", `${x}px`); el.style.setProperty("--my", `${y}px`);
+      const el = e.currentTarget;
+      const cardRect = el.getBoundingClientRect();
       const poster = el.querySelector(".av-poster-wrap");
       if (poster) {
         const posterRect = poster.getBoundingClientRect();
-        const posterX = Math.max(0, Math.min(100, (e.clientX - posterRect.left) * 100 / posterRect.width));
-        const posterY = Math.max(0, Math.min(100, (e.clientY - posterRect.top) * 100 / posterRect.height));
-        el.style.setProperty("--poster-mx", `${posterX}%`);
-        el.style.setProperty("--poster-my", `${posterY}%`);
+        const overPoster = e.clientX >= posterRect.left && e.clientX <= posterRect.right &&
+          e.clientY >= posterRect.top && e.clientY <= posterRect.bottom &&
+          posterRect.width > 0 && posterRect.height > 0;
+        if (overPoster) {
+          const x = ((e.clientX - posterRect.left) / posterRect.width) * 100;
+          const y = ((e.clientY - posterRect.top) / posterRect.height) * 100;
+          poster.style.setProperty("--poster-mx", `${x.toFixed(2)}%`);
+          poster.style.setProperty("--poster-my", `${y.toFixed(2)}%`);
+        } else {
+          poster.style.removeProperty("--poster-mx");
+          poster.style.removeProperty("--poster-my");
+        }
       }
-      if (tilt && r.width && r.height) {
-        const px = x / r.width - 0.5; const py = y / r.height - 0.5;
-        el.style.setProperty("--px", px.toFixed(3)); el.style.setProperty("--py", py.toFixed(3));
-        el.style.setProperty("--rx", `${(-py * 10).toFixed(2)}deg`); el.style.setProperty("--ry", `${(px * 12).toFixed(2)}deg`);
+      if (tilt && cardRect.width && cardRect.height) {
+        const px = (e.clientX - cardRect.left) / cardRect.width - 0.5;
+        const py = (e.clientY - cardRect.top) / cardRect.height - 0.5;
+        el.style.setProperty("--px", px.toFixed(3));
+        el.style.setProperty("--py", py.toFixed(3));
+        el.style.setProperty("--rx", `${(-py * 7).toFixed(2)}deg`);
+        el.style.setProperty("--ry", `${(px * 9).toFixed(2)}deg`);
       }
     },
     onPointerLeave(e) {
       const el = e.currentTarget;
-      ["--mx", "--my", "--poster-mx", "--poster-my", ...(tilt ? ["--px", "--py", "--rx", "--ry"] : [])]
-        .forEach((key) => el.style.removeProperty(key));
+      const poster = el.querySelector(".av-poster-wrap");
+      if (poster) {
+        poster.style.removeProperty("--poster-mx");
+        poster.style.removeProperty("--poster-my");
+      }
+      ["--px", "--py", "--rx", "--ry"].forEach((key) => el.style.removeProperty(key));
     },
   };
-}
-
-function Card({ item, bridge, onOpen, selectionMode, selected, onSelected, showProgress, t,
+}function Card({ item, bridge, onOpen, selectionMode, selected, onSelected, showProgress, t,
   cardEffects, motionAllowed, tierRevealId }) {
   const pointer = useSpecular(true);
   const pointerStartRef = useRef(null);
@@ -161,6 +173,11 @@ function Card({ item, bridge, onOpen, selectionMode, selected, onSelected, showP
   const percent = total ? Math.min(100, progress * 100 / total) : 0;
   const unit = item.unit === "chapters" ? "ch" : "ep";
   const summary = `${safeText(item.type)}${item.type ? " · " : ""}${total ? `${total} ${unit}` : `? ${unit}`}`;
+  const genreValues = Array.isArray(item.genres)
+    ? item.genres.filter(Boolean).map(String)
+    : typeof item.genres === "string"
+      ? item.genres.split(/[,;|]/).map((value) => value.trim()).filter(Boolean)
+      : [];
   const classes = [
     "glass",
     "av-card",
@@ -190,12 +207,15 @@ function Card({ item, bridge, onOpen, selectionMode, selected, onSelected, showP
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onPointerLeave={holographic ? pointer.onPointerLeave : undefined}>
-      <span className="av-holo" aria-hidden="true" />
       {selectionMode && <span className={`selection-mark${selected ? " checked" : ""}`}>{selected ? "✓" : ""}</span>}
       <div className="av-poster-wrap">
         {item.cover
           ? <img className="av-poster" src={item.cover} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} />
-          : <div className="av-poster av-placeholder" aria-hidden="true">✧</div>}
+          : <div className="av-poster av-placeholder" aria-hidden="true">✧        {item.tier && <span className={`av-poster-rank ${rarityClass(item.tier)} ${rarityEffectClass(item.tier)}`}
+          style={rarityStyle(item.tier)} aria-label={`${t("Tier")}: ${item.tier}`}>
+          <span className="av-poster-rank__emblem" aria-hidden="true">{rarityEmblem(item.tier)}</span>
+          <span>{item.tier}</span>
+        </span>}</div>}
         <span className="av-poster-holo" aria-hidden="true" />
       </div>
       <div className="av-body">
@@ -203,12 +223,20 @@ function Card({ item, bridge, onOpen, selectionMode, selected, onSelected, showP
           {bridge && <button type="button" className="av-menu" aria-label={t("More options")} onClick={(e) => { e.stopPropagation(); bridge.showMenu(item.id); }}>⋮</button>}
         </div>
         <div className="av-meta">{summary}</div>
+        {item.synopsis && <p className="av-card-synopsis">{item.synopsis}</p>}
+        {genreValues.length > 0 && <div className="av-tags" aria-label={t("Genres")}>
+          {genreValues.slice(0, 4).map((genre) => <span key={genre}>{genre}</span>)}
+        </div>}
         {showProgress && <div className="av-progress"><span>{progress} / {total ?? "?"}</span>
           <span className={`av-bar${total ? "" : " indeterminate"}`} role="progressbar" aria-valuemin={0} aria-valuemax={total || undefined} aria-valuenow={total ? Math.min(progress, total) : undefined} aria-label={t("Progress")}>
             <i style={{ width: total ? `${percent}%` : `${progress ? 34 : 0}%` }} />
           </span>
         </div>}
         <Pills item={item} t={t} />
+        <button type="button" className="av-card-cta"
+          onClick={(e) => { e.stopPropagation(); onOpen(item); }}>
+          {t("Open Details")}
+        </button>
       </div>
     </div>
   </article>;

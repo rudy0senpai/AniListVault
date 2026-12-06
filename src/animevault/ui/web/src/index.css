@@ -196,3 +196,321 @@ button { font: inherit; }
   .av-card--holo .av-poster-holo { transition:none; }
   .av-card--holo:hover .av-poster-holo { opacity:var(--rarity-foil-idle,.03); }
 }
+
+/* AV-POSTER-ONLY-HOLOGRAPHIC-CARDS v4 */
+.av-grid {
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,270px),1fr));
+  align-items:stretch;
+  gap:22px;
+  padding:14px 28px 38px;
+}
+.av-card {
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  justify-content:flex-start;
+  gap:9px;
+  height:100%;
+  min-height:0;
+  padding:12px 12px 14px;
+  border:1px solid rgba(var(--rarity-rgb,190,198,214),.62);
+  border-radius:30px;
+  cursor:pointer;
+  text-align:left;
+  background-color:rgba(23,29,50,.84);
+  box-shadow:0 0 0 1px rgba(var(--rarity-rgb,190,198,214),.38),
+    0 0 22px rgba(var(--rarity-rgb,190,198,214),.20),0 14px 28px rgba(0,0,0,.34);
+  transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));
+  transition:transform .28s cubic-bezier(.2,.8,.2,1),box-shadow .25s ease;
+}
+.av-card > .av-holo,.av-card::after,.av-card.glass::after { display:none !important; opacity:0 !important; }
+.av-card::before {
+  z-index:1;
+  padding:2px;
+  opacity:.96;
+  background:linear-gradient(135deg,rgba(var(--rarity-rgb,190,198,214),.98),
+    rgba(255,255,255,.50) 22%,rgba(var(--rarity-secondary-rgb,225,231,239),.28) 48%,
+    rgba(255,255,255,.60) 72%,rgba(var(--rarity-tertiary-rgb,112,124,145),.92));
+}
+.av-rarity--SSS.av-card { box-shadow:0 0 0 1px rgba(var(--rarity-rgb),.8),0 0 34px rgba(90,195,255,.36),0 14px 28px rgba(0,0,0,.38); }
+.av-rarity--SS.av-card { box-shadow:0 0 0 1px rgba(var(--rarity-rgb),.8),0 0 30px rgba(218,120,255,.34),0 14px 28px rgba(0,0,0,.38); }
+.av-rarity--S.av-card { box-shadow:0 0 0 1px rgba(var(--rarity-rgb),.75),0 0 26px rgba(255,205,88,.30),0 14px 28px rgba(0,0,0,.38); }
+.av-rarity--A.av-card { box-shadow:0 0 0 1px rgba(var(--rarity-rgb),.7),0 0 24px rgba(174,116,255,.28),0 14px 28px rgba(0,0,0,.38); }
+.av-rarity--B.av-card { box-shadow:0 0 0 1px rgba(var(--rarity-rgb),.68),0 0 22px rgba(78,218,238,.26),0 14px 28px rgba(0,0,0,.38); }
+.av-rarity--C.av-card { box-shadow:0 0 0 1px rgba(var(--rarity-rgb),.62),0 0 18px rgba(86,158,255,.22),0 14px 28px rgba(0,0,0,.38); }
+.av-rarity--D.av-card { box-shadow:0 0 0 1px rgba(var(--rarity-rgb),.52),0 0 14px rgba(178,198,215,.16),0 14px 28px rgba(0,0,0,.38); }
+.av-rarity--F.av-card { box-shadow:0 0 0 1px rgba(var(--rarity-rgb),.56),0 0 18px rgba(202,78,100,.20),0 14px 28px rgba(0,0,0,.38); }
+.av-card--holo:hover,.av-card--holo:focus-visible { transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) translateY(-3px) scale(1.012); }
+.av-card--holo:active { transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) scale(.99); }
+.av-card.is-selected { outline:2px solid var(--av-accent); outline-offset:3px; }
+
+/* Poster clipping window: all foil/reflection remains inside the artwork. */
+.av-card .av-poster-wrap {
+  position:relative; isolation:isolate; z-index:3;
+  display:block; flex:0 0 auto; width:100%; aspect-ratio:2/3;
+  overflow:hidden; border-radius:22px;
+  background:linear-gradient(155deg,#263a68,#221c3d 58%,#102d45);
+  box-shadow:0 0 0 1px rgba(var(--rarity-rgb,190,198,214),.48),0 14px 22px -6px rgba(0,0,0,.58);
+}
+.av-card .av-poster-wrap > .av-poster {
+  position:absolute; inset:0; z-index:0; display:block;
+  width:100%; height:100%; max-width:none; border-radius:inherit; object-fit:cover;
+}
+.av-card .av-poster-wrap > .av-placeholder {
+  position:absolute; inset:0; display:grid; place-items:center;
+  width:100%; height:100%; font-size:3rem;
+}
+.av-poster-holo {
+  position:absolute; inset:0; z-index:2; display:block; overflow:hidden;
+  border-radius:inherit; pointer-events:none;
+  opacity:var(--rarity-foil-idle,.16); mix-blend-mode:screen;
+  background:
+    linear-gradient(118deg,transparent 4%,rgba(255,92,190,.18) 19%,rgba(96,220,255,.25) 35%,
+      rgba(255,240,156,.22) 50%,rgba(173,116,255,.24) 66%,rgba(94,239,212,.18) 80%,transparent 96%),
+    radial-gradient(140px circle at var(--poster-mx,50%) var(--poster-my,42%),
+      rgba(255,255,255,.42),rgba(var(--rarity-rgb),.28) 28%,transparent 72%),
+    repeating-linear-gradient(132deg,transparent 0 17px,rgba(255,255,255,.075) 18px 19px,transparent 20px 36px);
+  transition:opacity .20s ease,filter .20s ease;
+}
+.av-rarity-finish--prismatic .av-poster-holo {
+  background:conic-gradient(from 18deg at var(--poster-mx,50%) var(--poster-my,42%),
+    rgba(255,110,190,.36),rgba(100,220,255,.40),rgba(255,238,145,.37),
+    rgba(166,115,255,.38),rgba(100,235,210,.35),rgba(255,110,190,.36)),
+    radial-gradient(circle at var(--poster-mx,50%) var(--poster-my,42%),rgba(255,255,255,.38),transparent 68%);
+}
+.av-rarity-finish--foil .av-poster-holo {
+  background:linear-gradient(118deg,transparent 5%,rgba(var(--rarity-rgb),.16) 20%,
+    rgba(255,255,255,.26) 34%,rgba(var(--rarity-secondary-rgb),.34) 49%,transparent 78%),
+    repeating-linear-gradient(132deg,transparent 0 17px,rgba(255,255,255,.10) 18px 19px,transparent 20px 36px),
+    radial-gradient(circle at var(--poster-mx,50%) var(--poster-my,42%),rgba(255,255,255,.38),transparent 68%);
+}
+.av-rarity-finish--satin .av-poster-holo {
+  background:linear-gradient(118deg,transparent 12%,rgba(var(--rarity-rgb),.13) 32%,rgba(255,255,255,.20) 48%,transparent 75%),
+    radial-gradient(circle at var(--poster-mx,50%) var(--poster-my,42%),rgba(var(--rarity-rgb),.32),transparent 68%);
+}
+.av-rarity-finish--matte .av-poster-holo {
+  background:linear-gradient(118deg,transparent 20%,rgba(var(--rarity-rgb),.16) 50%,transparent 78%);
+}
+.av-card--holo .av-poster-wrap:hover .av-poster-holo,
+.av-card--holo .av-poster-wrap:focus-within .av-poster-holo {
+  opacity:var(--rarity-foil-hover,.72); filter:saturate(1.32) brightness(1.08);
+}
+.av-poster-glare {
+  position:absolute; inset:0; z-index:3; display:block; border-radius:inherit;
+  pointer-events:none; opacity:.035; mix-blend-mode:screen;
+  background:radial-gradient(155px circle at var(--poster-mx,50%) var(--poster-my,42%),
+    rgba(255,255,255,.82),rgba(255,255,255,.20) 26%,transparent 72%);
+  transition:opacity .16s ease;
+}
+.av-card--holo .av-poster-wrap:hover .av-poster-glare,
+.av-card--holo .av-poster-wrap:focus-within .av-poster-glare { opacity:.95; }
+
+/* The tier marker is a collectible emblem on the poster, not a plain body pill. */
+.av-poster-rank {
+  position:absolute; z-index:6; top:11px; left:11px;
+  min-width:43px; min-height:37px; display:inline-flex; align-items:center; justify-content:center;
+  gap:5px; padding:4px 10px; border:1px solid rgba(255,255,255,.72); border-radius:13px;
+  color:var(--rarity-badge-text,#f4f6fb); font-size:.82rem; font-weight:900; letter-spacing:.06em;
+  text-shadow:0 1px 3px rgba(0,0,0,.68);
+  background:linear-gradient(140deg,rgba(var(--rarity-rgb),.96),rgba(var(--rarity-secondary-rgb),.94) 55%,rgba(var(--rarity-tertiary-rgb),.92));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.68),0 4px 13px rgba(0,0,0,.42),0 0 17px rgba(var(--rarity-rgb),.34);
+  -webkit-backdrop-filter:blur(9px) saturate(150%); backdrop-filter:blur(9px) saturate(150%);
+  pointer-events:none;
+}
+.av-poster-rank__emblem { font-size:1em; line-height:1; }
+.av-poster-rank.av-rarity--SSS { background:linear-gradient(135deg,#f8fdff,#76dfff 32%,#d7a4ff 65%,#fff0a2); color:#152535; }
+.av-poster-rank.av-rarity--SS { background:linear-gradient(135deg,#ffe4ff,#da83ff 48%,#8e9cff); }
+.av-poster-rank.av-rarity--S { background:linear-gradient(135deg,#fff4c5,#efbd4d 55%,#fff0a2); color:#493008; }
+.av-poster-rank.av-rarity--A { background:linear-gradient(135deg,#ecd9ff,#9c70f3 55%,#c7a8ff); }
+.av-poster-rank.av-rarity--B { background:linear-gradient(135deg,#dcfbff,#55cde4 55%,#a6f4fa); color:#073746; }
+.av-poster-rank.av-rarity--C { background:linear-gradient(135deg,#e2efff,#6cafff 55%,#b8d8ff); color:#102d55; }
+.av-poster-rank.av-rarity--D { background:linear-gradient(135deg,#f4f8fc,#aabccc 55%,#e6edf4); color:#273644; }
+.av-poster-rank.av-rarity--E { background:linear-gradient(135deg,#727f93,#3b4558); color:#e8edf6; }
+.av-poster-rank.av-rarity--F { background:linear-gradient(135deg,#cf596f,#632a3b); color:#fff0f2; }
+
+/* Menu remains available on the poster; its click handler still stops propagation. */
+.av-card .av-poster-wrap .av-menu {
+  position:absolute; z-index:7; top:auto; right:10px; bottom:10px;
+  width:36px; height:36px; display:grid; place-items:center;
+  border:1px solid rgba(255,255,255,.46); border-radius:50%; color:#f7f8ff;
+  font-size:1.15rem; background:rgba(13,17,32,.68);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 4px 12px rgba(0,0,0,.38);
+  -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px);
+}
+
+/* Recommendation-style content hierarchy: title, metadata, synopsis, genres, progress, status, action. */
+.av-card .av-body {
+  position:relative; z-index:4; display:flex; flex:1 1 auto; min-width:0;
+  flex-direction:column; justify-content:flex-start; gap:8px; padding:2px 3px 0;
+}
+.av-card .av-title-row { display:flex; align-items:flex-start; min-width:0; }
+.av-card .av-title {
+  margin:4px 3px 0; font-size:1rem; font-weight:650; line-height:1.28;
+  letter-spacing:-.01em; display:-webkit-box; -webkit-line-clamp:2;
+  -webkit-box-orient:vertical; overflow:hidden;
+}
+.av-card .av-meta { margin:0 4px; font-size:.82rem; line-height:1.35; font-variant-numeric:tabular-nums; }
+.av-card-synopsis {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+  overflow:hidden; margin:0 4px; color:var(--lg-text-dim); font-size:.79rem; line-height:1.43;
+}
+.av-card .av-tags { display:flex; flex-wrap:wrap; gap:5px; margin:0 3px; }
+.av-card .av-tags span {
+  max-width:100%; padding:3px 9px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  border:1px solid rgba(167,139,250,.28); border-radius:99px; color:var(--lg-text);
+  font-size:.70rem; background:rgba(167,139,250,.15);
+}
+.av-card .av-progress { display:flex; align-items:center; gap:10px; margin:0 3px; font-size:.82rem; }
+.av-card .av-pills { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:0 2px; }
+/* The tier is shown on the poster, not twice in the metadata row. */
+.av-card .av-pills .pill--tier { display:none !important; }
+.av-card-cta {
+  display:flex; flex:0 0 auto; width:100%; min-height:42px; align-items:center; justify-content:center;
+  margin-top:auto; padding:9px 14px; border:0; border-radius:99px; color:#06362e;
+  font:inherit; font-size:.88rem; font-weight:700; cursor:pointer;
+  background:radial-gradient(18px 6px at 24% 20%,rgba(255,255,255,.78),transparent),linear-gradient(180deg,#a2f2e3,#70dfcf);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.78),inset 0 -4px 7px rgba(0,90,80,.18),0 5px 13px rgba(0,0,0,.28);
+  transition:transform .18s ease,filter .18s ease;
+}
+.av-card-cta:hover { transform:translateY(-1px); filter:brightness(1.06); }
+.av-card-cta:active { transform:scale(.985); }
+.av-card-cta:focus-visible { outline:2px solid var(--lg-teal); outline-offset:3px; }
+
+/* Explicit List view remains horizontal; Grid and Compact use poster-first cards. */
+.av-grid--list .av-card { display:grid; grid-template-columns:150px minmax(0,1fr); min-height:230px; height:auto; }
+.av-grid--list .av-card .av-poster-wrap { grid-column:1; grid-row:1; width:150px; aspect-ratio:2/3; }
+.av-grid--list .av-card .av-body { grid-column:2; grid-row:1; justify-content:center; padding:6px 8px; }
+.av-grid--list .av-card .av-card-cta { margin-top:6px; }
+.av-grid--compact { grid-template-columns:repeat(auto-fill,minmax(min(100%,215px),1fr)); }
+.av-grid--compact .av-card { min-height:0; height:100%; padding:10px; gap:7px; }
+.av-grid--compact .av-card .av-poster-wrap { aspect-ratio:2/2.7; }
+.av-grid--compact .av-card-synopsis { display:none; }
+.av-grid--compact .av-card .av-tags { max-height:25px; overflow:hidden; }
+.av-card.is-selected { outline:2px solid var(--av-accent); outline-offset:3px; }
+.av-card .selection-mark { z-index:8; }
+
+@media(max-width:720px) {
+  .av-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,245px),1fr)); padding:12px 16px 28px; gap:16px; }
+  .av-card { padding:10px; border-radius:24px; }
+  .av-card .av-poster-wrap { border-radius:18px; }
+}
+@media(max-width:520px) {
+  .av-grid:not(.av-grid--list) { grid-template-columns:minmax(0,1fr); }
+}
+@media(prefers-reduced-motion:reduce) {
+  .av-card,.av-card-cta,.av-card .av-poster,.av-card .av-poster-holo,.av-card .av-poster-glare { transition:none !important; }
+  .av-card--holo:hover,.av-card--holo:focus-visible,.av-card--holo:active { transform:none !important; }
+  .av-card .av-poster-holo { opacity:var(--rarity-foil-idle,.16) !important; }
+  .av-card .av-poster-glare { display:none !important; }
+}
+
+/* AV-TIER-SYMBOL-BADGES v1 */
+/*
+  Restore the visible tier pill in the library card body. The earlier
+  poster-card stylesheet hid this pill while expecting a poster emblem to
+  replace it. Keep both the tier text and a distinct symbol visible.
+*/
+.av-card .av-body .av-pills .pill--tier {
+  display: inline-flex !important;
+  visibility: visible !important;
+  align-items: center;
+  justify-content: center;
+  gap: .38em;
+  min-width: 46px;
+  padding: 4px 11px;
+  opacity: 1 !important;
+  font-weight: 850;
+  letter-spacing: .025em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.av-card .av-body .av-pills .pill--tier::before {
+  display: inline-block;
+  flex: 0 0 auto;
+  content: "â—‡";
+  font-size: 1.05em;
+  line-height: 1;
+  font-weight: 900;
+  text-shadow: 0 0 7px currentColor, 0 1px 2px rgba(0,0,0,.45);
+}
+
+/* F â€” Evil */
+.av-card .av-body .av-pills .pill--tier-F::before { content: "âœ•"; }
+/* E â€” Worst */
+.av-card .av-body .av-pills .pill--tier-E::before { content: "â–½"; }
+/* D â€” Common */
+.av-card .av-body .av-pills .pill--tier-D::before { content: "â—‡"; }
+/* C â€” Uncommon */
+.av-card .av-body .av-pills .pill--tier-C::before { content: "âœ¦"; }
+/* B â€” Rare */
+.av-card .av-body .av-pills .pill--tier-B::before { content: "âœ§"; }
+/* A â€” Epic */
+.av-card .av-body .av-pills .pill--tier-A::before { content: "â–"; }
+/* S â€” Legendary */
+.av-card .av-body .av-pills .pill--tier-S::before { content: "âœ´"; }
+/* SS â€” Mythic */
+.av-card .av-body .av-pills .pill--tier-SS::before { content: "âœµ"; }
+/* SSS â€” Transcendent */
+.av-card .av-body .av-pills .pill--tier-SSS::before { content: "âœ¹"; }
+
+/* Keep symbols readable in compact card mode as well. */
+.av-grid--compact .av-card .av-body .av-pills .pill--tier {
+  min-width: 40px;
+  padding: 3px 8px;
+  font-size: .78rem;
+}
+
+/* The label remains visible when the pointer is not over the card. */
+@media (prefers-reduced-motion: reduce) {
+  .av-card .av-body .av-pills .pill--tier,
+  .av-card .av-body .av-pills .pill--tier::before {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* AV-TIER-SYMBOL-BADGES-ASCII-SAFE v2 */
+/*
+  CSS hexadecimal escapes are decoded by the CSS parser and are not affected
+  by PowerShell 5.1 source-file ANSI/UTF-8 interpretation.
+  The icon is supplied here only; the badge text remains the plain tier value.
+*/
+.av-card .av-body .av-pills .pill--tier {
+  display: inline-flex !important;
+  visibility: visible !important;
+  align-items: center;
+  justify-content: center;
+  gap: .38em;
+  min-width: 48px;
+  padding: 4px 11px;
+  opacity: 1 !important;
+  font-weight: 850;
+  letter-spacing: .025em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.av-card .av-body .av-pills .pill--tier::before {
+  display: inline-block;
+  flex: 0 0 auto;
+  font-size: 1.05em;
+  line-height: 1;
+  font-weight: 900;
+  text-shadow: 0 0 7px currentColor, 0 1px 2px rgba(0,0,0,.45);
+  content: "\25C7";
+}
+.av-card .av-body .av-pills .pill--tier-F::before { content: "\2715"; }
+.av-card .av-body .av-pills .pill--tier-E::before { content: "\25BD"; }
+.av-card .av-body .av-pills .pill--tier-D::before { content: "\25C7"; }
+.av-card .av-body .av-pills .pill--tier-C::before { content: "\2726"; }
+.av-card .av-body .av-pills .pill--tier-B::before { content: "\2727"; }
+.av-card .av-body .av-pills .pill--tier-A::before { content: "\2756"; }
+.av-card .av-body .av-pills .pill--tier-S::before { content: "\2734"; }
+.av-card .av-body .av-pills .pill--tier-SS::before { content: "\2735"; }
+.av-card .av-body .av-pills .pill--tier-SSS::before { content: "\2739"; }
+
+.av-grid--compact .av-card .av-body .av-pills .pill--tier {
+  min-width: 41px;
+  padding: 3px 8px;
+  font-size: .78rem;
+}
