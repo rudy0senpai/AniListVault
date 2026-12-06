@@ -388,3 +388,39 @@ def test_all_supported_locales_include_natural_search_ui_strings():
         assert catalog["Results: {count} titles"].count("{count}") == 1
         assert catalog["English query understanding is supported; other input languages are not parsed."]
 
+
+def test_natural_search_uses_descriptive_words_to_filter_and_rank_library_items(isolated_database):
+    dragon = _anime(
+        "Dragon Maid",
+        synopsis="A dragon leaves her world and becomes a maid for a human.",
+        genres=["Fantasy"],
+    )
+    unrelated = _anime(
+        "School Days",
+        synopsis="A student romance at an ordinary high school.",
+        genres=["Romance"],
+    )
+    plan = parse_natural_query("An anime with dragon", now=FIXED_NOW)
+
+    results = execute_natural_query([unrelated, dragon], plan, now=FIXED_NOW)
+
+    assert not plan.errors
+    assert results.items == [dragon]
+    assert any(condition.field == "text" for condition in plan.conditions)
+
+
+def test_natural_search_normalizes_inflected_descriptive_terms(isolated_database):
+    detective = _anime(
+        "Time Loop Case Files",
+        synopsis="A detective relives the same day while investigating a murder.",
+    )
+    unrelated = _anime(
+        "Dragon Maid",
+        synopsis="A dragon becomes a maid for a human.",
+    )
+    plan = parse_natural_query("Anime about a time-looping detective", now=FIXED_NOW)
+
+    results = execute_natural_query([unrelated, detective], plan, now=FIXED_NOW)
+
+    assert results.items == [detective]
+

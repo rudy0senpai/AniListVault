@@ -131,6 +131,7 @@ const SCHEMA = {
 };
 
 const APPEARANCE_INDEX = [
+  ["Application experience", "Classic Library Gacha Vault interface independent from colour palette"],
   ["Theme", "popular themes presets preview"], ["Accent colour", "swatches purple blue pink custom"],
   ["Colour studio", "colour picker maker selector hex rgb palette harmony eyedropper"],
   ["Glass intensity", "blur transparency"], ["Animations", "motion"], ["Reduce effects", "performance blur flat"],
@@ -147,7 +148,7 @@ const defaultValues = Object.fromEntries(
   Object.entries(SCHEMA).flatMap(([s, rows]) => rows.filter((r) => "def" in r).map((r) => [`${s}.${r.key}`, r.def]))
 );
 const DEFAULTS = {
-  themeId: "midnight", colors: themeColors(THEMES[0]), customThemes: [],
+  themeId: "midnight", experienceId: "classic", colors: themeColors(THEMES[0]), customThemes: [],
   glass: 70, animations: true, reduce: false, values: defaultValues,
   cardEffects: { holographic: true, tierReveal: true, tierEvolution: true, sound: false },
 };
@@ -186,7 +187,8 @@ function load(bridge) {
 const CSS = `
 .sv{--sv-blur:24px;--sv-a:.4;position:relative;display:flex;flex-direction:column;gap:12px;padding:14px;width:100%;max-width:1080px;
   height:min(740px,calc(100vh - 32px));margin:0 auto;border-radius:38px;overflow:hidden;isolation:isolate;font-size:14px;
-  background:rgb(var(--bgc));color:rgb(var(--txt));border:1px solid rgba(255,255,255,.12);box-shadow:0 40px 80px -30px rgba(0,0,0,.8);}
+  background:radial-gradient(115% 100% at 0% 0%,rgba(var(--acc),.13),transparent 54%),radial-gradient(95% 110% at 100% 100%,rgba(var(--sec),.12),transparent 58%),linear-gradient(145deg,rgba(var(--bgc),.97),rgba(var(--bgc),.91));
+  color:rgb(var(--txt));border:1px solid rgba(255,255,255,.2);border-top-color:rgba(255,255,255,.48);box-shadow:inset 0 1px 1px rgba(255,255,255,.22),0 40px 80px -30px rgba(0,0,0,.8);}
 .sv *{box-sizing:border-box;}
 .sv .lg{--lg-accent:var(--acc);--lg-violet:var(--sec);}
 .sv .lg-btn{color:rgba(var(--txt),.92);}
@@ -201,10 +203,10 @@ const CSS = `
 .sv--light .sv-orb{opacity:.55;}
 @keyframes sv-drift{to{transform:translate(60px,40px) scale(1.15)}}
 
-.sv-glass{background:linear-gradient(150deg,rgba(255,255,255,.1),rgba(255,255,255,0) 40%),rgba(var(--surf),var(--sv-a));
+.sv-glass{background:linear-gradient(150deg,rgba(255,255,255,.13),rgba(255,255,255,0) 42%),rgba(var(--surf),var(--sv-a));
   backdrop-filter:blur(var(--sv-blur)) saturate(1.8);-webkit-backdrop-filter:blur(var(--sv-blur)) saturate(1.8);
-  border:1px solid rgba(255,255,255,.14);border-radius:30px;
-  box-shadow:inset 0 1px 1px rgba(255,255,255,.45),inset 0 -12px 22px rgba(var(--sec),.06),0 20px 40px -22px rgba(0,0,0,.7);}
+  border:1px solid rgba(255,255,255,.19);border-top-color:rgba(255,255,255,.38);border-radius:30px;
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.5),inset 0 -12px 22px rgba(var(--sec),.07),0 20px 40px -22px rgba(0,0,0,.7);}
 
 /* AnimeVault accessible light settings contrast */
 .sv--light .sv-navitem,
@@ -237,6 +239,20 @@ const CSS = `
   text-shadow: none;
 }
 .sv--light .sv-glass{box-shadow:inset 0 1px 1px rgba(255,255,255,.9),0 20px 40px -24px rgba(0,0,0,.3);}
+.sv-exp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:12px 0 20px;}
+.sv-exp-card{display:flex;flex-direction:column;gap:5px;min-height:76px;padding:14px 16px;border:1px solid rgba(var(--txt),.16);border-radius:14px;background:rgba(var(--surf),.6);color:inherit;text-align:left;cursor:pointer;font:inherit;transition:border-color .2s,transform .2s,box-shadow .2s;}
+.sv-exp-card:hover{transform:translateY(-2px);border-color:rgba(var(--acc),.68);}
+.sv-exp-card[aria-pressed="true"]{border-color:rgba(var(--acc),.95);box-shadow:0 0 0 2px rgba(var(--acc),.18),inset 0 1px rgba(255,255,255,.28);}
+.sv-exp-card small{color:rgba(var(--txt),.7);font-size:12px;}
+.sv--gacha{background:radial-gradient(120% 100% at 0% 0%,rgba(var(--acc),.16),transparent 50%),radial-gradient(90% 110% at 100% 100%,rgba(var(--sec),.12),transparent 55%),linear-gradient(145deg,rgba(var(--bgc),.98),rgba(var(--surf),.96));}
+.sv--gacha .sv-title{letter-spacing:.09em;text-transform:uppercase;}
+.sv--gacha .sv-glass{border-radius:18px;border-color:rgba(var(--txt),.2);border-top-color:rgba(var(--sec),.55);box-shadow:0 16px 38px rgba(0,0,0,.26),inset 0 1px rgba(255,255,255,.1);}
+.sv--gacha .sv-h3{letter-spacing:.08em;text-transform:uppercase;color:rgb(var(--sec));}
+.sv--gacha .sv-nav button[aria-selected="true"]{border:1px solid rgba(var(--acc),.45);border-top-color:rgba(var(--sec),.65);background:linear-gradient(135deg,rgba(var(--acc),.18),rgba(var(--sec),.1));}
+.sv--gacha .sv-exp-card{border-radius:12px;border-top-color:rgba(var(--sec),.42);}
+.sv--gacha .sv-btn--pri{border:1px solid rgba(var(--sec),.55);box-shadow:0 8px 20px rgba(var(--acc),.24),inset 0 1px rgba(255,255,255,.35);}
+.sv--gacha .sv-card{border-radius:14px;border-top-color:rgba(var(--sec),.4);}
+
 
 /* header */
 .sv-head{display:flex;align-items:center;gap:16px;padding:12px 14px 12px 26px;}
@@ -805,7 +821,7 @@ export default function Settings({ bridge, onApply, onClose, onAction, version =
   };
 
   return (
-    <div className={`sv${d.reduce ? " sv--reduce" : ""}${d.animations ? "" : " sv--noanim"}${light ? " sv--light" : ""}`}
+    <div className={`sv${d.experienceId === "gacha-vault" ? " sv--gacha" : ""}${d.reduce ? " sv--reduce" : ""}${d.animations ? "" : " sv--noanim"}${light ? " sv--light" : ""}`}
       style={rootVars} lang={locale} dir={isRtlLocale(locale) ? "rtl" : "ltr"}>
       <span className="sv-orb sv-orb--a" /><span className="sv-orb sv-orb--b" /><span className="sv-orb sv-orb--c" />
 
@@ -839,6 +855,20 @@ export default function Settings({ bridge, onApply, onClose, onAction, version =
               <div className="sv-page">
                 <h2 className="sv-h2">{t("Appearance & Personalization")}</h2>
                 <p className="sv-sub">{t("Changes preview here instantly. Press Apply to keep them.")}</p>
+
+                <h3 className="sv-h3">{t("Application experience")}</h3>
+                <p className="sv-hint">{t("Choose the interface independently of your colour palette.")}</p>
+                <div className="sv-exp-grid" role="group" aria-label={t("Application experience")}>
+                  <button type="button" className="sv-exp-card" aria-pressed={d.experienceId === "classic"}
+                    onClick={() => set({ experienceId: "classic" })}>
+                    <b>{t("Classic Library")}</b><small>{t("Keep the current AnimeVault layout.")}</small>
+                  </button>
+                  <button type="button" className="sv-exp-card" aria-pressed={d.experienceId === "gacha-vault"}
+                    onClick={() => set({ experienceId: "gacha-vault" })}>
+                    <b>{t("Gacha Vault")}</b><small>{t("Artwork-first collectible inventory experience.")}</small>
+                  </button>
+                </div>
+
 
                 <h3 className="sv-h3">{t("Theme")}</h3>
                 <p className="sv-hint">

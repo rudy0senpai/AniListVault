@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import difflib
 import logging
+import re
+from pathlib import Path
 from typing import Optional
 
 from animevault.models.anime import Anime
@@ -16,6 +18,88 @@ from animevault.services.providers.kitsu import KitsuProvider
 from animevault.services.providers.tmdb import TmdbProvider
 
 logger = logging.getLogger(__name__)
+
+_WORDS = re.compile(r"[\w']+", re.UNICODE)
+_EMBEDDING_MODEL = None
+_EMBEDDING_MODEL_CHECKED = False
+
+
+def _local_embedding_model():
+    """Load the optional MiniLM model only when it already exists locally.
+
+    No model is downloaded and no query is sent to a new service.
+    """
+    global _EMBEDDING_MODEL, _EMBEDDING_MODEL_CHECKED
+    if _EMBEDDING_MODEL_CHECKED:
+        return _EMBEDDING_MODEL
+    _EMBEDDING_MODEL_CHECKED = True
+    try:
+        from sentence_transformers import SentenceTransformer
+        import os
+
+        configured = os.environ.get("ANIMEVAULT_LOCAL_EMBEDDING_MODEL")
+        candidate_paths = [Path(configured)] if configured else []
+        hf_cache = (
+            Path.home() / ".cache" / "huggingface" / "hub" /
+            "models--sentence-transformers--all-MiniLM-L6-v2"
+        )
+        candidate_paths.extend(sorted((hf_cache / "snapshots").glob("*")) if (hf_cache / "snapshots").exists() else [])
+        candidate_paths.append(hf_cache)
+        local_path = next((path for path in candidate_paths if path and path.exists()), None)
+        if local_path is not None:
+            _EMBEDDING_MODEL = SentenceTransformer(
+                str(local_path), local_files_only=True
+            )
+    except Exception as exc:
+        logger.debug("Optional local search embeddings unavailable: %s", exc)
+    return _EMBEDDING_MODEL
+
+
+def is_descriptive_query(query: str) -> bool:
+    """Recognize premise-like queries without changing ordinary title search."""
+    text = query.casefold()
+    words = _WORDS.findall(text)
+    intent_phrases = (
+        "anime about ", "anime where ", "anime with ", "looking for an anime",
+        "story of ", "plot of ", "similar to ", "like an anime",
+    )
+    premise_verbs = (
+        "trapped", "stuck", "caught", "reincarnat", "becomes", "must ",
+        "trying to ", "survive", "follows a ", "journey of ", "where a ",
+    )
+    return any(phrase in text for phrase in intent_phrases) or (
+        len(words) >= 5 and any(verb in text for verb in premise_verbs)
+    )
+
+
+def descriptive_match_score(query: str, candidate: AnimeMetadata) -> float:
+    """Score a premise query against a candidate's synopsis locally (0–100)."""
+    synopsis = " ".join((candidate.synopsis or "").split())
+    if not synopsis:
+        return 0.0
+
+    model = _local_embedding_model()
+    if model is not None:
+        try:
+            vectors = model.encode([query, synopsis], normalize_embeddings=True)
+            return max(0.0, min(100.0, float(vectors[0] @ vectors[1]) * 100.0))
+        except Exception as exc:
+            logger.debug("Local embedding ranking failed; using lexical fallback: %s", exc)
+
+    query_terms = {word for word in _WORDS.findall(query.casefold()) if len(word) > 2}
+    synopsis_terms = {word for word in _WORDS.findall(synopsis.casefold()) if len(word) > 2}
+    overlap = len(query_terms & synopsis_terms) / max(1, len(query_terms))
+    try:
+        from sklearn.feature_extraction.text import TfidfVectorizer
+        from sklearn.metrics.pairwise import cosine_similarity
+
+        vectors = TfidfVectorizer(ngram_range=(1, 2), stop_words="english").fit_transform(
+            [query, synopsis]
+        )
+        tfidf = float(cosine_similarity(vectors[0:1], vectors[1:2])[0][0])
+    except Exception:
+        tfidf = overlap
+    return max(0.0, min(100.0, (0.65 * overlap + 0.35 * tfidf) * 100.0))
 
 
 def calculate_match_score(query: str, candidate: AnimeMetadata) -> float:
@@ -84,11 +168,16 @@ class SearchService:
     def search(
         self, query: str, limit: int = 15, *, force_refresh: bool = False
     ) -> list[AnimeMetadata]:
-        """Search across providers in priority order with caching and scoring."""
+        """Search across providers with title matching or local premise matching."""
         q = query.strip()
         self.last_cache_hit = False
         if not q:
             return []
+
+        # Premise queries are deliberately local-only: they search descriptions
+        # accumulated in the local cache and never go to provider APIs.
+        if is_descriptive_query(q):
+            return self.search_local_descriptive(q, limit=limit)
 
         cache_key = f"search:multi:{q.casefold()}:{int(limit)}"
         cached = None if force_refresh else cache.get(cache_key, ttl=cache.TTL_METADATA)
@@ -96,7 +185,9 @@ class SearchService:
             self.last_cache_hit = True
             logger.debug("Cache hit for search %r", q)
             # Reconstruct AnimeMetadata objects from cached dicts
-            return [AnimeMetadata(**item) for item in cached]
+            items = [AnimeMetadata(**item) for item in cached]
+            self._record_local_search_results(items)
+            return items
 
         all_results: list[AnimeMetadata] = []
         seen_keys: set[str] = set()
@@ -138,7 +229,7 @@ class SearchService:
         if not all_results and last_provider_error is not None:
             raise last_provider_error
 
-        # Rank results by match score
+        # Ordinary title queries retain the existing provider-title ordering.
         all_results.sort(key=lambda r: calculate_match_score(q, r), reverse=True)
         final_results = all_results[:limit]
 
@@ -147,8 +238,56 @@ class SearchService:
                 cache.put(cache_key, [vars(r) for r in final_results])
             except Exception:
                 pass
+            self._record_local_search_results(final_results)
 
         return final_results
+
+    def _record_local_search_results(self, results: list[AnimeMetadata]) -> None:
+        """Accumulate provider descriptions locally for future premise searches."""
+        key = "search:catalog:anime"
+        existing = cache.get(key, ttl=cache.TTL_METADATA) or []
+        by_identity: dict[str, dict] = {}
+        for item in existing:
+            if isinstance(item, dict):
+                identity = self._metadata_identity(item)
+                if identity:
+                    by_identity[identity] = item
+        for result in results:
+            data = vars(result).copy()
+            identity = self._metadata_identity(data)
+            if identity:
+                by_identity[identity] = data
+        # Bound the local synopsis index to avoid unbounded cache growth.
+        cache.put(key, list(by_identity.values())[-2500:])
+
+    @staticmethod
+    def _metadata_identity(data: dict) -> str:
+        for provider_id in ("anilist_id", "mal_id", "kitsu_id", "tmdb_id"):
+            value = data.get(provider_id)
+            if value:
+                return f"{provider_id}:{value}"
+        title = str(data.get("title") or data.get("title_en") or data.get("title_romaji") or "")
+        return f"title:{title.casefold().strip()}" if title.strip() else ""
+
+    def search_local_descriptive(
+        self, query: str, limit: int = 15
+    ) -> list[AnimeMetadata]:
+        """Find premise matches in cached provider descriptions, without I/O."""
+        try:
+            payload = cache.get("search:catalog:anime", ttl=cache.TTL_METADATA) or []
+            candidates = [AnimeMetadata(**item) for item in payload if isinstance(item, dict)]
+        except Exception as exc:
+            logger.debug("Could not read local anime description index: %s", exc)
+            return []
+        candidates = [item for item in candidates if item.synopsis]
+        candidates.sort(
+            key=lambda item: (
+                0.30 * calculate_match_score(query, item)
+                + 0.70 * descriptive_match_score(query, item)
+            ),
+            reverse=True,
+        )
+        return candidates[:max(0, int(limit))]
 
     def find_duplicate_in_library(self, meta: AnimeMetadata) -> Optional[Anime]:
         """Check if an anime corresponding to *meta* is already in the library."""

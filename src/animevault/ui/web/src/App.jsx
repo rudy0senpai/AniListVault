@@ -1,6 +1,7 @@
 import { useLibrary as useBridgeLibrary } from "./bridge.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Dashboard from "./Dashboard.jsx";
+import GachaVault from "./GachaVault.jsx";
 import { isRtlLocale, useLocalization } from "./localization";
 import {
   rarityClass,
@@ -336,6 +337,7 @@ function Detail({ item, onClose, t }) {
 export default function App() {
   const { items, bridge, ready } = useBridgeLibrary();
   const [preferences, setPreferences] = useState(() => ({ view: "Grid", progress: true, confirmDelete: true, autoComplete: false, ...(window.AV_settings?.library || {}) }));
+  const [experienceId, setExperienceId] = useState(() => window.AV_settings?.experienceId || "classic");
   const [appearance, setAppearance] = useState(() => window.AV_settings?.appearance || {});
   const [cardEffects, setCardEffects] = useState(() => ({
     ...DEFAULT_CARD_EFFECTS,
@@ -397,6 +399,7 @@ export default function App() {
   useEffect(() => {
     const apply = (event) => {
       const next = event.detail || {};
+      if (next.experienceId === "classic" || next.experienceId === "gacha-vault") setExperienceId(next.experienceId);
       if (next.library) setPreferences((current) => ({ ...current, ...next.library }));
       if (next.appearance) setAppearance(next.appearance);
       if (next.cardEffects) {
@@ -485,6 +488,16 @@ export default function App() {
     setSelected(new Set());
     bridge?.clearSelected();
   };
+
+  if (experienceId === "gacha-vault") return <div className="av-experience-gacha" lang={language} dir={rtl ? "rtl" : "ltr"}>
+    <GachaVault items={items} bridge={bridge} ready={ready} onOpen={setOpen}
+      page={page} onPageChange={setPage} t={t} language={language} dateFormat={dateFormat}
+      showProgress={preferences.progress !== false} cardEffects={cardEffects}
+      motionAllowed={motionAllowed} tierRevealId={tierRevealId} />
+    {open && <Detail item={open} onClose={onClose} t={t} />}
+    {tierEvolution && <TierEvolution event={tierEvolution} onClose={dismissTierEvolution} t={t} />}
+  </div>;
+
   if (page === "dashboard") return <>
     <Dashboard api={bridge} t={t} dateFormat={dateFormat} locale={language}
       onBack={() => setPage("library")}

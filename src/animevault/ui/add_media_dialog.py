@@ -47,6 +47,19 @@ from animevault.ui.settings_service import LocalizationService, should_auto_comp
 logger = logging.getLogger(__name__)
 
 
+class _SearchLineEdit(QLineEdit):
+    """Search input that consumes Enter before QDialog can activate OK."""
+
+    searchRequested = Signal()
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.searchRequested.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 def _tier_combo(include_unassigned: bool = True) -> QComboBox:
     combo = QComboBox()
     if include_unassigned:
@@ -87,10 +100,12 @@ class AddMediaDialog(QDialog):
         self.resize(900, 760)
 
         self._tabs = QTabWidget()
+        self._button_box = None
 
         layout = QVBoxLayout()
         layout.addWidget(self._tabs)
-        layout.addWidget(self._build_buttons())
+        self._button_box = self._build_buttons()
+        layout.addWidget(self._button_box)
         self.setLayout(layout)
 
         self._build_search_tab()
@@ -112,21 +127,26 @@ class AddMediaDialog(QDialog):
         layout.setSpacing(10)
 
         hint = QLabel(
-            self._tr("Enter just a title — AnimeVault finds everything else.")
+            self._tr("Search by title or describe the story you are looking for.")
         )
+        hint.setObjectName("AddMediaHint")
         hint.setStyleSheet(f"color:{TEXT_SECONDARY};")
         layout.addWidget(hint)
 
         search_row = QHBoxLayout()
-        self._search_edit = QLineEdit()
+        self._search_edit = _SearchLineEdit()
         self._search_edit.setPlaceholderText(
-            f"{self._tr('Search')} {self._tr(CATEGORY_LABELS[self._category])}..."
+            f"{self._tr('Search')} {self._tr(CATEGORY_LABELS[self._category])} by title or story..."
         )
-        self._search_edit.returnPressed.connect(self._do_search)
+        self._search_edit.searchRequested.connect(self._do_search)
         search_row.addWidget(self._search_edit, 1)
 
         self._search_button = QPushButton(self._tr("Search"))
         self._search_button.setObjectName("primaryButton")
+        # Enter in the search field must only submit a search. Without this,
+        # QDialog may activate its default OK button as well as returnPressed.
+        self._search_button.setAutoDefault(False)
+        self._search_button.setDefault(False)
         self._search_button.clicked.connect(self._do_search)
         search_row.addWidget(self._search_button)
         layout.addLayout(search_row)
@@ -150,6 +170,7 @@ class AddMediaDialog(QDialog):
         layout.addWidget(self._add_selected_button)
 
         self._status_label = QLabel("")
+        self._status_label.setObjectName("AddMediaStatus")
         self._status_label.setStyleSheet(f"color:{TEXT_MUTED};")
         layout.addWidget(self._status_label)
 
@@ -217,6 +238,9 @@ class AddMediaDialog(QDialog):
         box = QDialogButtonBox(buttons)
         box.button(QDialogButtonBox.StandardButton.Ok).setText(self._tr("OK"))
         box.button(QDialogButtonBox.StandardButton.Cancel).setText(self._tr("Cancel"))
+        for button in box.buttons():
+            button.setAutoDefault(False)
+            button.setDefault(False)
         box.accepted.connect(self._on_save)
         box.rejected.connect(self.reject)
         return box
@@ -281,9 +305,17 @@ class AddMediaDialog(QDialog):
             item = QListWidgetItem(f"{meta.best_title()}\n    {bits}")
             item.setData(Qt.ItemDataRole.UserRole, meta)
             self._results.addItem(item)
-        self._status_label.setText(
-            f"{len(results)} {self._tr('result(s)')}" if results else self._tr("No results found.")
-        )
+        if results:
+            self._status_label.setText(f"{len(results)} {self._tr('result(s)')}")
+        else:
+            from animevault.services.search import is_descriptive_query
+
+            if is_descriptive_query(self._search_edit.text()):
+                self._status_label.setText(
+                    self._tr("No matching local descriptions yet. Search a title first to build your private description cache.")
+                )
+            else:
+                self._status_label.setText(self._tr("No results found."))
 
     def _on_literature_results(self, results: list) -> None:
         self._results.clear()

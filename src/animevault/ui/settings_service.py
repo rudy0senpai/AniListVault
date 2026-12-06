@@ -45,6 +45,7 @@ def default_values() -> dict[str, Any]:
     return {
         # Appearance
         "themeId": "midnight",
+        "experienceId": "classic",
         "colors": {
             "accent": ACCENT,
             "secondary": ACCENT_VIOLET,
@@ -149,6 +150,7 @@ class Settings:
 
     # Appearance
     themeId: str = "midnight"
+    experienceId: str = "classic"
     colors: dict[str, str] = field(default_factory=lambda: default_values()["colors"])
     customThemes: list[dict[str, Any]] = field(default_factory=list)
     glass: int = 70
@@ -187,6 +189,8 @@ class Settings:
 
     def validate(self) -> None:
         """Validate all settings. Raises ValueError on invalid values."""
+        if not isinstance(self.experienceId, str) or self.experienceId not in {"classic", "gacha-vault"}:
+            raise ValueError("experienceId must be 'classic' or 'gacha-vault'")
         # Glass intensity 0-100
         if not 0 <= self.glass <= 100:
             raise ValueError(f"glass must be 0-100, got {self.glass}")
@@ -225,7 +229,7 @@ class Settings:
                 extra_values["language.lang"]
             )
         data["values"] = extra_values
-        for key in ("themeId", "glass", "animations", "reduce", "customThemes"):
+        for key in ("themeId", "experienceId", "glass", "animations", "reduce", "customThemes"):
             data.setdefault(key, defaults[key])
         data["colors"] = {**defaults["colors"], **(data.get("colors") or {})}
         return cls(**data)
@@ -234,6 +238,7 @@ class Settings:
         """Serialize to a plain dict for JSON storage."""
         result = {
             "themeId": self.themeId,
+            "experienceId": self.experienceId,
             "colors": self.colors,
             "customThemes": self.customThemes,
             "glass": self.glass,

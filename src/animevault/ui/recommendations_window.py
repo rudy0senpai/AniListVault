@@ -21,12 +21,43 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QMainWindow
 
 from animevault.services.recommender_service import RecService
+from animevault.ui.settings_service import Settings, SettingsService
 
 logger = logging.getLogger(__name__)
 
 WEB_ROOT = Path(__file__).parent / "recommendations_web"
 DIST = WEB_ROOT / "dist" / "index.html"
 _WIN: RecommendationsWindow | None = None
+
+
+def _ui_preferences_script(settings: Settings) -> str:
+    """Pass the independent experience and colour palette into the React surface."""
+    payload = json.dumps({
+        "experienceId": getattr(settings, "experienceId", "classic"),
+        "themeId": getattr(settings, "themeId", "midnight"),
+        "appearance": {"colors": dict(getattr(settings, "colors", {}))},
+    }, ensure_ascii=False)
+    return f"""(() => {{
+      const s = {payload};
+      window.AV_settings = s;
+      const root = document.documentElement;
+      const c = s.appearance.colors || {{}};
+      const set = (name, value) => value && root.style.setProperty(name, value);
+      set('--av-bg', c.bg || '#0a0c10');
+      set('--av-text', c.text || c.fg || '#e8eaf0');
+      set('--av-surface', c.surface || '#191c24');
+      set('--av-accent', c.accent || '#a3eee2');
+      set('--av-secondary', c.secondary || '#c7b6ff');
+      root.classList.toggle('av-experience-gacha', s.experienceId === 'gacha-vault');
+      const bg = String(c.bg || '#0a0c10').replace('#', '');
+      const hex = bg.length === 3 ? [...bg].map((part) => part + part).join('') : bg;
+      const value = parseInt(hex, 16);
+      const rgb = Number.isFinite(value) ? [(value >> 16) & 255, (value >> 8) & 255, value & 255] : [10, 12, 16];
+      const linear = (part) => {{ const n = part / 255; return n <= 0.04045 ? n / 12.92 : Math.pow((n + 0.055) / 1.055, 2.4); }};
+      const luminance = 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2]);
+      root.classList.toggle('av-light', luminance >= 0.45);
+      document.dispatchEvent(new CustomEvent('animevault:settings-applied', {{ detail: s }}));
+    }})();"""
 
 
 class _WorkerSignals(QObject):
@@ -314,6 +345,7 @@ class RecommendationsWindow(QMainWindow):
     def _on_load_finished(self, ok: bool) -> None:
         if ok:
             logger.info("Recommendations view loaded successfully.")
+            self.apply_ui_preferences()
         else:
             logger.error("Recommendations view failed to load: %s", getattr(self, "_target_url", ""))
             self.view.setHtml(
@@ -322,6 +354,15 @@ class RecommendationsWindow(QMainWindow):
                     f"Could not load {getattr(self, '_target_url', QUrl()).toString()}",
                 )
             )
+
+
+    def apply_ui_preferences(self, settings: Settings | None = None) -> None:
+        """Apply presentation preferences without changing recommendation data."""
+        try:
+            current = settings or SettingsService().load()
+            self.view.page().runJavaScript(_ui_preferences_script(current))
+        except Exception:
+            logger.exception("Could not apply appearance preferences to recommendations")
 
     def _on_render_terminated(self, status, exit_code: int) -> None:
         logger.error("Recommendations WebEngine render process terminated: status=%s code=%s", status, exit_code)

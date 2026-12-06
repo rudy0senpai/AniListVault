@@ -186,6 +186,9 @@ class SettingsBridge(QObject):
         """Apply supported settings to the running application."""
         # Appearance & theme
         colors = settings.colors
+        set_experience = getattr(self._owner, "set_application_experience", None)
+        if callable(set_experience):
+            set_experience(settings.experienceId)
         self._owner.set_appearance(
             theme_id=settings.themeId,
             accent=colors.get("accent", "#7ee8d0"),
@@ -197,6 +200,7 @@ class SettingsBridge(QObject):
             animations=settings.animations,
             reduce=settings.reduce,
         )
+
 
         # Library
         lib = settings.library

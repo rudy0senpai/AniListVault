@@ -80,6 +80,7 @@ class TestSettingsDefaults:
     def test_default_values_match_schema(self):
         s = Settings()
         assert s.themeId == "midnight"
+        assert getattr(s, "experienceId", None) == "classic"
         assert s.glass == 70
         assert s.animations is True
         assert s.reduce is False
@@ -113,6 +114,12 @@ class TestSettingsValidation:
         s = Settings(glass=50, performance={"cache": 500}, data={"keep": 7}, recommendations={"count": 20})
         s.validate()
 
+    def test_invalid_experience_is_rejected(self):
+        settings = Settings()
+        settings.experienceId = "neo-tokyo"
+        with pytest.raises(ValueError, match="experienceId must be"):
+            settings.validate()
+
     def test_glass_out_of_range(self):
         s = Settings(glass=101)
         with pytest.raises(ValueError, match="glass must be 0-100"):
@@ -144,8 +151,10 @@ class TestSettingsPersistence:
 
     def test_to_dict_roundtrip(self, tmp_app_dir):
         s = Settings(themeId="dracula", glass=80, library={"view": "List"})
+        s.experienceId = "gacha-vault"
         dumped = s.to_dict()
         assert dumped["themeId"] == "dracula"
+        assert dumped["experienceId"] == "gacha-vault"
         assert dumped["glass"] == 80
         assert dumped["library"]["view"] == "List"
         assert "customThemes" in dumped
@@ -158,6 +167,7 @@ class TestSettingsPersistence:
         }
         s = Settings.from_dict(raw)
         assert s.themeId == "midnight"
+        assert getattr(s, "experienceId", None) == "classic"
         assert s.colors["accent"] == "#ff0000"
         assert s.glass == 60
         assert s.library["view"] == "Grid"  # default preserved
@@ -201,9 +211,11 @@ class TestSettingsPersistence:
     def test_service_save_and_load(self, tmp_app_dir):
         service = SettingsService()
         original = Settings(themeId="nord", glass=90)
+        original.experienceId = "gacha-vault"
         service.save(original)
         loaded = service.load()
         assert loaded.themeId == "nord"
+        assert getattr(loaded, "experienceId", None) == "gacha-vault"
         assert loaded.glass == 90
 
     def test_service_get_and_set(self, tmp_app_dir):

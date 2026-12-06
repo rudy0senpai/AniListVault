@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./liquid-glass.css"; // shared glass tokens + .glass surface
 import "./recommendations.css";
+import "./recommendations-gacha.css";
 import { SAMPLE_RECS } from "./sampleRecs";
 
 const MODES = [
@@ -176,6 +177,8 @@ const Skeletons = () => (
 /* ───────── Window ───────── */
 export default function Recommendations() {
   const { data, mode, busy, msg, error, load, act, open, api } = useRecs();
+  const [experienceId, setExperienceId] = useState(() => window.AV_settings?.experienceId || "classic");
+
   const [genre, setGenre] = useState("all");
   const [format, setFormat] = useState("all");
   const [minMatch, setMin] = useState(0);
@@ -188,8 +191,20 @@ export default function Recommendations() {
   const idx = MODES.findIndex((m) => m.key === mode);
   const close = () => (api ? api.closeWindow() : window.close());
 
+  useEffect(() => {
+    const applyPreferences = (event) => {
+      const next = event.detail?.experienceId || window.AV_settings?.experienceId || "classic";
+      setExperienceId(next);
+    };
+    applyPreferences({ detail: window.AV_settings });
+    document.addEventListener("animevault:settings-applied", applyPreferences);
+    return () => document.removeEventListener("animevault:settings-applied", applyPreferences);
+  }, []);
+
+
+
   return (
-    <div className="rc-page">
+    <div className={`rc-page${experienceId === "gacha-vault" ? " rc-page--gacha" : ""}`}>
       {busy && items.length > 0 && <div className="rc-busy" role="progressbar" aria-label="Updating" />}
 
       <header className="rc-head">

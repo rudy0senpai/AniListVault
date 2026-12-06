@@ -230,6 +230,60 @@ def test_cancel_without_saved_items_is_rejected(qt_app, isolated_database):
     assert dialog.result() == dialog.DialogCode.Rejected
 
 
+def test_enter_in_search_field_submits_search_without_triggering_manual_ok(
+    qt_app, isolated_database, monkeypatch
+):
+    from PySide6.QtCore import QObject, Signal, Qt
+    from PySide6.QtTest import QTest
+    from animevault.ui import workers
+
+    queries = []
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+
+    class FakeSearchWorker(QObject):
+        results_ready = Signal(list)
+        search_error = Signal(str)
+        finished = Signal()
+
+        def __init__(self, query, parent=None):
+            super().__init__(parent)
+            queries.append(query)
+
+        def start(self):
+            self.results_ready.emit([AnimeMetadata(title="Pokemon", anilist_id=711)])
+            self.finished.emit()
+
+        def wait(self):
+            return True
+
+        def isRunning(self):
+            return False
+
+    monkeypatch.setattr(workers, "SearchWorker", FakeSearchWorker)
+    dialog = AddMediaDialog(MEDIA_ANIME)
+    dialog.show()
+    dialog._search_edit.setText("pokemon")
+    QTest.keyClick(dialog._search_edit, Qt.Key.Key_Return)
+    qt_app.processEvents()
+
+    assert queries == ["pokemon"]
+    assert warnings == []
+    assert dialog.result() == 0
+    assert dialog._tabs.currentIndex() == 0
+    assert dialog._title_edit.text() == ""
+    assert dialog._results.count() == 1
+    assert dialog.isVisible()
+    dialog.close()
+
+
+def test_ok_button_is_not_default_for_search_enter(qt_app, isolated_database):
+    dialog = AddMediaDialog(MEDIA_ANIME)
+    ok = dialog._button_box.button(dialog._button_box.StandardButton.Ok)
+    assert not ok.isDefault()
+    assert not ok.autoDefault()
+
+
 def test_literature_provider_lookup_can_be_category_aware_or_independent(
     isolated_database,
 ):

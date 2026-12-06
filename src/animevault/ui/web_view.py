@@ -200,6 +200,7 @@ class LibraryBridge(QObject):
 
     # Canonical action registry: every valid menu action identifier.
     CANONICAL_ACTIONS = frozenset({
+        "add_media",
         "dashboard",
         "recommendations",
         "settings",
@@ -378,6 +379,28 @@ class LibraryBridge(QObject):
     def getCategory(self) -> str:
         return str(self._owner._category)
 
+    @Slot(str, bool)
+    def searchLibrary(self, query: str, natural: bool) -> None:
+        """Route React search through AnimeVault's existing local search paths."""
+        owner = self._owner
+        query = str(query or "").strip()
+        field = getattr(owner, "_search_field", None)
+        if field is not None:
+            was_blocked = field.blockSignals(True)
+            try:
+                field.setText(query)
+            finally:
+                field.blockSignals(was_blocked)
+        owner._on_search_mode_changed("natural" if natural else "standard")
+        if natural:
+            if query:
+                owner._on_natural_search_submitted(query)
+            else:
+                owner._on_search_cleared()
+        else:
+            owner._on_search_changed(query)
+
+
     @Slot(result=str)
     def getLanguage(self) -> str:
         settings = getattr(self._owner, "_saved_settings", None)
@@ -439,6 +462,7 @@ class LibraryBridge(QObject):
         else:
             # Static dict fallback (kept for backwards compatibility).
             handlers = {
+                "add_media": lambda: QTimer.singleShot(0, owner._on_add),
                 "dashboard": owner._show_dashboard,
                 "recommendations": owner._show_recommendations,
                 "settings": lambda: QTimer.singleShot(0, owner._show_settings_panel),
@@ -629,6 +653,8 @@ class AnimeWebView(QWebEngineView):
     # Required slots/signals for the library bridge contract
     _LIBRARY_BRIDGE_SLOTS = [
         "getLibrary", "getDashboard", "getLocalization", "refreshDashboard", "getCategory",
+        "searchLibrary",
+
         "applyDashboardFilters",
         "getLanguage",
         "getSelectedCount", "getRetryAvailable", "setMenuOpen", "menuAction",

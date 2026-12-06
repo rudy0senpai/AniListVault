@@ -232,6 +232,10 @@ class MainWindow(QMainWindow):
         self._natural_search_bar.condition_edit_requested.connect(self._edit_natural_condition)
         self._natural_search_bar.weekend_hours_changed.connect(self._set_weekend_hours)
         outer.addWidget(self._natural_search_bar)
+        self._experience_chrome_widgets = (
+            navbar, header, toolbar, self._native_selection_toolbar,
+            self._natural_search_bar,
+        )
 
         # The single embedded React surface hosts both Library and Dashboard.
         self._stack = QStackedWidget()
@@ -295,6 +299,7 @@ class MainWindow(QMainWindow):
         self._web_view = None
         failed_view.hide()
         failed_view.deleteLater()
+        self._apply_experience_visibility()
         bundle = Path(__file__).parent / "web" / "dist" / "index.html"
         self._log_native_renderer(bundle, "WebView page load failed")
         self.refresh()
@@ -1779,6 +1784,9 @@ class MainWindow(QMainWindow):
         window = getattr(self, "_recommendation_window", None)
         if window is not None:
             try:
+                apply_prefs = getattr(window, "apply_ui_preferences", None)
+                if callable(apply_prefs):
+                    apply_prefs(getattr(self, "_saved_settings", None))
                 window.show()
                 window.raise_()
                 window.activateWindow()
@@ -1933,6 +1941,23 @@ class MainWindow(QMainWindow):
         self._set_liquid_glass(glass > 0 and not reduce)
         self._apply_settings_to_library_web()
 
+    def set_application_experience(self, experience_id: str) -> None:
+        """Switch the running application presentation independently of palette."""
+        if experience_id not in {"classic", "gacha-vault"}:
+            raise ValueError(f"Unsupported application experience: {experience_id!r}")
+        self._experience_id = experience_id
+        self._apply_experience_visibility()
+
+    def _apply_experience_visibility(self) -> None:
+        """Hide the classic native chrome only while the Gacha WebView is available."""
+        gacha_active = (
+            getattr(self, "_experience_id", "classic") == "gacha-vault"
+            and getattr(self, "_web_view", None) is not None
+        )
+        for widget in getattr(self, "_experience_chrome_widgets", ()):
+            widget.setVisible(not gacha_active)
+
+
     def set_library_defaults(
         self,
         *,
@@ -1969,6 +1994,7 @@ class MainWindow(QMainWindow):
         glass = max(0, min(100, int(appearance.get("glass", 70))))
         blur = "blur(0px) saturate(100%) brightness(1)" if reduce else f"blur({glass * 0.16:g}px) saturate(175%) brightness(1.06)"
         payload = json.dumps({
+            "experienceId": getattr(self, "_experience_id", "classic"),
             "appearance": appearance,
             "library": self._library_preferences,
             "cardEffects": self._card_effects_preferences,
@@ -1979,6 +2005,7 @@ class MainWindow(QMainWindow):
           const s = {payload};
           window.AV_settings = s;
           const root = document.documentElement;
+
           const c = s.appearance.colors || {{}};
           const set = (name, value) => value && root.style.setProperty(name, value);
           set('--av-accent', c.accent || '#a3eee2');
@@ -1988,21 +2015,19 @@ class MainWindow(QMainWindow):
           set('--av-text', c.text || '#f4f6fb');
           set('--lg-teal', c.accent || '#a3eee2');
           set('--lg-text', c.text || '#f4f6fb');
-           // Detect light palettes for high-contrast glass surfaces.
-           // Determine light mode from the actual foreground text colour.
-           // Dark text indicates a light theme, regardless of the background token.
+           // Detect light palettes from the background luminance.
            const probe = document.createElement('canvas').getContext('2d');
-           let normalizedText = '#f4f6fb';
+           let normalizedBackground = '#0a0c10';
 
            if (probe) {{
-             probe.fillStyle = '#f4f6fb';
-             probe.fillStyle = String(c.text || '#f4f6fb');
-             normalizedText = probe.fillStyle;
+             probe.fillStyle = '#0a0c10';
+             probe.fillStyle = String(c.bg || '#0a0c10');
+             normalizedBackground = probe.fillStyle;
            }}
 
-           const hexMatch = normalizedText.match(/^#([0-9a-f]{{6}})$/i);
-           const rgbMatch = normalizedText.match(
-             /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i
+           const hexMatch = normalizedBackground.match(/^#([0-9a-f]{{6}})$/i);
+           const rgbMatch = normalizedBackground.match(
+             /^rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)/i
            );
 
            let rgb = null;
@@ -2019,13 +2044,13 @@ class MainWindow(QMainWindow):
              return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
            }};
 
-           const textLuminance = rgb
+           const backgroundLuminance = rgb
              ? 0.2126 * linear(rgb[0]) +
                0.7152 * linear(rgb[1]) +
                0.0722 * linear(rgb[2])
              : 1;
 
-           root.classList.toggle('av-light', !!rgb && textLuminance < 0.45);
+           root.classList.toggle('av-light', !!rgb && backgroundLuminance >= 0.45);
 
           set('--lg-blur', {json.dumps(blur)});
           root.classList.toggle('av-reduce-effects', !!s.appearance.reduce);
@@ -2037,6 +2062,13 @@ class MainWindow(QMainWindow):
     def apply_additional_settings(self, settings: Settings) -> None:
         """Apply persisted preferences handled outside appearance/library UI."""
         self._saved_settings = settings
+        self._experience_id = settings.experienceId
+        self._apply_experience_visibility()
+        rec_window = getattr(self, "_recommendation_window", None)
+        if rec_window is not None:
+            apply_prefs = getattr(rec_window, "apply_ui_preferences", None)
+            if callable(apply_prefs):
+                apply_prefs(settings)
         self._card_effects_preferences = {
             **Settings().cardEffects,
             **settings.cardEffects,

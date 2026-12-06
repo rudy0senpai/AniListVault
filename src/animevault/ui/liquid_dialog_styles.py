@@ -215,19 +215,18 @@ QDialog#AnimeVaultAddMediaDialog QScrollBar::sub-line:vertical { height: 0; }
 BULK_PROGRESS_DIALOG_QSS = """
 QProgressDialog#AnimeVaultLiquidProgressDialog {
     color: #EDF5FF;
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 rgba(14, 27, 51, 250),
-        stop:0.5 rgba(27, 31, 59, 249),
-        stop:1 rgba(39, 24, 59, 250));
+    background: qradialgradient(cx:0.08, cy:0.02, radius:1.35, fx:0.08, fy:0.02,
+        stop:0 rgba(88, 178, 207, 78), stop:0.44 rgba(27, 39, 68, 246),
+        stop:1 rgba(28, 24, 55, 250));
     border: 1px solid rgba(143, 216, 236, 185);
-    border-top: 1px solid rgba(239, 252, 255, 225);
+    border-top: 1px solid rgba(239, 252, 255, 235);
     border-radius: 21px;
 }
 QProgressDialog#AnimeVaultLiquidProgressDialog QLabel#AnimeVaultProgressLabel {
     color: #E9F4FF;
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 rgba(95,174,205,48), stop:0.52 rgba(255,255,255,24),
-        stop:1 rgba(160,117,214,48));
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 rgba(126, 220, 228, 45), stop:0.5 rgba(255,255,255,22),
+        stop:1 rgba(174, 142, 239, 50));
     border: 1px solid rgba(153,205,228,88);
     border-radius: 13px;
     padding: 12px 14px;

@@ -565,6 +565,17 @@ class LiquidBubbleTopBar(QFrame):
             else "Search by title or keyword…"
         )
         self._search_button.setVisible(mode == "natural")
+        search_host = self._search_field.parentWidget()
+        if search_host is not None:
+            # The search row is hosted by a non-resizable scroll area. Recompute
+            # its content width when the natural-mode button is shown/hidden;
+            # otherwise the old standard-mode width can force the button over
+            # the line edit.
+            search_host.setMinimumWidth(0)
+            search_host.adjustSize()
+            search_host.setMinimumWidth(search_host.sizeHint().width())
+            search_host.resize(search_host.sizeHint())
+            search_host.updateGeometry()
         if emit:
             self.search_mode_changed.emit(mode)
 

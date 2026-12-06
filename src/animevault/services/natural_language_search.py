@@ -118,6 +118,60 @@ _STATUS_ALIASES = {
     "on_hold": ("on hold", "on-hold", "paused", "pause"),
     "dropped": ("abandoned", "dropped"),
 }
+
+_QUERY_CONTROL_WORDS = {
+    "all", "everything", "library", "media", "entries", "titles", "show",
+    "find", "search", "list", "give", "me", "what", "which", "are", "there",
+    "have", "has", "can", "could", "would", "should", "will", "do", "did", "does",
+    "i", "you", "we", "they", "my", "your", "our", "their", "its",
+    "about", "featuring", "involving", "starring", "contains",
+    "containing", "set", "where", "whose", "similar", "like", "status", "genre",
+    "genres", "rating", "rated", "score", "episodes", "episode", "chapters",
+    "chapter", "progress", "favorite", "favourite", "favorites", "favourites",
+    "watch", "watchlist", "read", "watching", "reading", "completed", "finished", "unfinished",
+    "dropped", "abandoned", "planned", "plan", "paused", "hold", "currently",
+    "newest", "oldest", "recently", "added", "updated", "latest", "highest", "lowest",
+    "top", "shortest", "longest", "short", "long", "weekend", "today", "yesterday",
+    "week", "weeks", "month", "months", "year", "years", "day", "days", "within",
+    "last", "this", "ago", "between", "from", "to", "and", "at", "least", "most",
+    "than", "more", "less", "over", "under", "above", "below", "greater", "fewer",
+    "equal", "equals", "not", "finished", "complete", "finish", "started", "began",
+    "released", "aired", "published", "one", "single", "season", "anime", "animes",
+    "show", "shows", "manga", "mangas", "manhwa", "manhwas", "manhua", "manhuas",
+    "literature", "sci", "fi", "fiction",
+}
+
+
+def _stem_search_token(token: str) -> str:
+    """Apply a small deterministic suffix normalization for local keyword search."""
+    if len(token) > 6 and token.endswith("ies"):
+        return token[:-3] + "y"
+    if len(token) > 5 and token.endswith("ing"):
+        token = token[:-3]
+        if len(token) > 2 and token[-1:] == token[-2:-1]:
+            token = token[:-1]
+    elif len(token) > 4 and token.endswith("ed"):
+        token = token[:-2]
+    elif len(token) > 4 and token.endswith("es"):
+        token = token[:-2]
+    elif len(token) > 3 and token.endswith("s"):
+        token = token[:-1]
+    return token
+
+
+def _descriptive_terms(text: str) -> tuple[str, ...]:
+    ignored = set(_TEXT_STOP_WORDS) | _QUERY_CONTROL_WORDS
+    ignored.update(_tokens(" ".join(_GENRE_ALIASES)))
+    ignored.update(
+        _tokens(" ".join(alias for aliases in _STATUS_ALIASES.values() for alias in aliases))
+    )
+    return tuple(sorted({
+        _stem_search_token(token)
+        for token in re.findall(r"[a-z]+", _normalise_text(text))
+        if token not in ignored and token not in _NUMBER_WORDS and len(token) > 2
+    }))
+
+
 def _normalise_text(value: str) -> str:
     text = unicodedata.normalize("NFKC", value).casefold().replace("’", "'")
     return re.sub(r"\s+", " ", text).strip()
@@ -499,6 +553,16 @@ def parse_natural_query(
         plan.errors.append("Popularity data is not available in the local library.")
 
     _infer_sorting(plan, text)
+    terms_source = text
+    if plan.reference_title:
+        terms_source = terms_source.replace(_normalise_text(plan.reference_title), " ")
+    descriptive_terms = _descriptive_terms(terms_source)
+    if descriptive_terms:
+        plan.conditions.append(
+            SearchCondition("text", "contains_any", descriptive_terms, "About")
+        )
+        if plan.sort_field is None:
+            plan.sort_field, plan.sort_descending = "relevance", True
     _validate_plan(plan)
     return plan
 
@@ -584,7 +648,7 @@ def _validate_plan(plan: NaturalSearchPlan) -> None:
         "between", "one_of", "not_missing",
     }
     supported_fields = {
-        "category", "status", "genres", "tags", "score", "episodes", "chapters",
+        "category", "status", "genres", "tags", "text", "score", "episodes", "chapters",
         "remaining_episodes", "remaining_chapters", "progress_percent", "favorite",
         "status_changed_at", "first_progress_at", "last_progress_at",
         "completed_date", "release_date", "similarity",
@@ -685,6 +749,25 @@ def _parse_local_date(value: Any, now: datetime) -> date | None:
 
 
 def _field_value(record: Any, field_name: str, now: datetime) -> Any:
+    if field_name == "text":
+        fields = [
+            getattr(record, name, "")
+            for name in ("title", "title_en", "title_ja", "title_native", "synopsis")
+        ]
+        fields.extend(
+            getattr(record, name, []) or []
+            for name in ("synonyms", "genres", "tags", "studios", "authors", "artists")
+        )
+        text = " ".join(
+            str(value)
+            for group in fields
+            for value in (group if isinstance(group, (list, tuple, set)) else [group])
+        )
+        return {
+            _stem_search_token(token)
+            for token in re.findall(r"[a-z]+", _normalise_text(text))
+            if len(token) > 2
+        }
     if field_name == "category":
         return _record_category(record)
     if field_name == "status":
@@ -1025,6 +1108,19 @@ def execute_natural_query(
             key=lambda record: getattr(record, "id", 0) or 0,
             reverse=plan.sort_descending,
         )
+    elif plan.sort_field == "relevance":
+        text_condition = next(
+            (condition for condition in plan.conditions if condition.field == "text"),
+            None,
+        )
+        if text_condition is not None:
+            query_terms = set(text_condition.value)
+            candidates.sort(
+                key=lambda record: len(
+                    query_terms & _field_value(record, "text", local_now)
+                ),
+                reverse=True,
+            )
     result.items = candidates
     return result
 
@@ -1035,7 +1131,11 @@ def update_condition_value(
     """Validate and replace one user-edited condition value in-place."""
     condition = plan.conditions[index]
     value: Any = raw_value.strip()
-    if condition.field == "category":
+    if condition.field == "text":
+        value = _descriptive_terms(value.replace(",", " "))
+        if not value:
+            raise ValueError("Enter at least one descriptive keyword.")
+    elif condition.field == "category":
         categories = tuple(
             part.strip().casefold() for part in value.split(",") if part.strip()
         )

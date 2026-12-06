@@ -1,0 +1,52 @@
+/* Recommendation companion surface. The current user palette stays independent of experience. */
+html.av-experience-gacha, html.av-experience-gacha body {
+  background: var(--av-bg, #081326);
+  color: var(--av-text, #edf3fb);
+}
+.rc-page--gacha {
+  --rc-vault-ink: var(--av-text, #edf3fb);
+  --rc-vault-muted: color-mix(in srgb, var(--rc-vault-ink) 64%, transparent);
+  --rc-vault-accent: var(--av-accent, #86baff);
+  --rc-vault-metal: var(--av-secondary, #d8bd85);
+  min-height: 100vh;
+  padding: clamp(16px, 2.5vw, 30px) clamp(16px, 3vw, 38px);
+  color: var(--rc-vault-ink);
+  background:
+    radial-gradient(ellipse at 8% 0%, color-mix(in srgb, var(--rc-vault-accent) 17%, transparent), transparent 34rem),
+    radial-gradient(ellipse at 96% 18%, color-mix(in srgb, var(--rc-vault-metal) 11%, transparent), transparent 30rem),
+    var(--av-bg, #081326);
+}
+.rc-page--gacha .rc-head { align-items:center; padding:9px 0 17px; border-bottom:1px solid color-mix(in srgb, var(--rc-vault-ink) 16%, transparent); }
+.rc-page--gacha h1 { color:var(--rc-vault-ink); letter-spacing:.01em; }
+.rc-page--gacha .rc-sub,.rc-page--gacha .rc-meta,.rc-page--gacha .rc-why { color:var(--rc-vault-muted); }
+.rc-page--gacha .rc-bar {
+  border:1px solid color-mix(in srgb, var(--rc-vault-ink) 17%, transparent);
+  border-top-color:color-mix(in srgb, var(--rc-vault-metal) 60%, transparent);
+  border-radius:14px;
+  background:color-mix(in srgb, var(--av-bg, #081326) 78%, #263e61);
+  box-shadow:inset 0 1px rgba(255,255,255,.08),0 12px 26px rgba(0,0,0,.16);
+}
+.rc-page--gacha .rc-seg::before { background:linear-gradient(140deg,color-mix(in srgb,var(--rc-vault-accent) 75%,white),var(--rc-vault-accent)); box-shadow:inset 0 1px rgba(255,255,255,.4),0 5px 14px color-mix(in srgb,var(--rc-vault-accent) 24%,transparent); }
+.rc-page--gacha .rc-seg button[aria-selected="true"] { color:#13243b; }
+.rc-page--gacha .rc-select select { border:1px solid color-mix(in srgb,var(--rc-vault-ink) 20%,transparent); background-color:color-mix(in srgb,var(--av-bg,#081326) 72%,#263e61); }
+.rc-page--gacha .rc-card {
+  border:1px solid color-mix(in srgb,var(--rc-vault-accent) 30%,transparent);
+  border-top-color:color-mix(in srgb,var(--rc-vault-metal) 64%,transparent);
+  border-radius:14px; padding:9px 9px 12px;
+  background:color-mix(in srgb,var(--av-bg,#081326) 74%,#263d5d);
+  box-shadow:inset 0 1px rgba(255,255,255,.08),0 13px 28px rgba(0,0,0,.28);
+}
+.rc-page--gacha .rc-poster { border-radius:8px; box-shadow:0 0 0 1px color-mix(in srgb,var(--rc-vault-metal) 37%,transparent),0 10px 18px rgba(0,0,0,.23); }
+.rc-page--gacha .rc-title { color:var(--rc-vault-ink); }
+.rc-page--gacha .rc-why li::before { color:var(--rc-vault-metal); }
+.rc-page--gacha .rc-tags span { border-color:color-mix(in srgb,var(--rc-vault-metal) 35%,transparent); background:color-mix(in srgb,var(--rc-vault-metal) 12%,transparent); }
+.rc-page--gacha .rc-btn--go { color:#14243b; background:linear-gradient(180deg,color-mix(in srgb,var(--rc-vault-accent) 74%,white),var(--rc-vault-accent)); }
+.rc-page--gacha .rc-state { border:1px solid color-mix(in srgb,var(--rc-vault-ink) 16%,transparent); border-radius:14px; background:color-mix(in srgb,var(--av-bg,#081326) 75%,#263d5d); }
+html.av-light .rc-page--gacha { color-scheme:light; }
+html.av-light .rc-page--gacha .rc-card,
+html.av-light .rc-page--gacha .rc-bar,
+html.av-light .rc-page--gacha .rc-state { color:var(--rc-vault-ink); background:color-mix(in srgb,var(--av-bg,#f4f6fa) 82%,#dce6f3); }
+html.av-light .rc-page--gacha .rc-select select,
+html.av-light .rc-page--gacha .rc-select option { color:var(--rc-vault-ink); color-scheme:light; }
+@media (max-width:720px) { .rc-page--gacha { padding:14px; }.rc-page--gacha .rc-head { align-items:flex-start; gap:10px; } }
+@media (prefers-reduced-motion:reduce) { .rc-page--gacha *, .rc-page--gacha *::before, .rc-page--gacha *::after { animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; } }

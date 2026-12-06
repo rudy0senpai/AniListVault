@@ -1,0 +1,345 @@
+import { useEffect, useMemo, useState } from "react";
+import Dashboard from "./Dashboard.jsx";
+import { GACHA_CATEGORIES, filterAndSortItems } from "./gachaVaultLogic.mjs";
+import { rarityClass, rarityEffectClass, rarityEmblem, rarityStyle } from "./rarityPresentation.js";
+import "./gacha-vault.css";
+
+const SAVED_VIEWS_KEY = "animevault.gachaVault.savedViews.v1";
+const EMPTY_FILTERS = Object.freeze({ status: "all", tier: "all", format: "all", genre: "all", completion: "all", favorite: false });
+const readSavedViews = () => {
+  try {
+    const value = JSON.parse(localStorage.getItem(SAVED_VIEWS_KEY) || "[]");
+    return Array.isArray(value) ? value.filter((entry) => entry && typeof entry.name === "string") : [];
+  } catch {
+    return [];
+  }
+};
+const text = (value) => String(value ?? "").trim();
+const idOf = (item) => String(item?.id ?? item?.record_id ?? "");
+const coverOf = (item) => item?.cover || item?.poster || item?.posterUrl || item?.poster_url || "";
+const itemGenres = (item) => {
+  const raw = item?.genres ?? item?.genre ?? [];
+  return (Array.isArray(raw) ? raw : String(raw).split(/[,|]/)).map(text).filter(Boolean);
+};
+const completeOf = (item) => {
+  const status = text(item?.status).toLowerCase();
+  const progress = Number(item?.progress) || 0;
+  const total = Number(item?.total) || 0;
+  return status.includes("complete") || (total > 0 && progress >= total);
+};
+
+export default function GachaVault({
+  items = [], bridge, ready = false, onOpen, page = "library", onPageChange = () => {},
+  t = (value) => value, language = "en", dateFormat = "DD/MM/YYYY", showProgress = true,
+  cardEffects = {}, motionAllowed = true, tierRevealId = null,
+}) {
+  const [category, setCategory] = useState("anime");
+  const [section, setSection] = useState("library");
+  const [query, setQuery] = useState("");
+  const [naturalSearch, setNaturalSearch] = useState(false);
+  const [filters, setFilters] = useState({ ...EMPTY_FILTERS });
+  const [sortBy, setSortBy] = useState("title");
+  const [viewName, setViewName] = useState("");
+  const [savedViews, setSavedViews] = useState(readSavedViews);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selected, setSelected] = useState(() => new Set());
+
+  useEffect(() => {
+    if (!bridge) return undefined;
+    const syncCategory = (value) => {
+      const next = text(value).toLowerCase();
+      if (GACHA_CATEGORIES.some((entry) => entry.id === next)) setCategory(next);
+    };
+    const syncMode = (value) => setSelectionMode(Boolean(value));
+    const syncSelection = () => bridge.getSelectedIds?.((raw) => {
+      try { setSelected(new Set(Array.isArray(raw) ? raw.map(String) : JSON.parse(raw || "[]").map(String))); }
+      catch { setSelected(new Set()); }
+    });
+    bridge.getCategory?.(syncCategory);
+    bridge.getSelectionMode?.(syncMode);
+    syncSelection();
+    bridge.categoryChanged?.connect?.(syncCategory);
+    bridge.selectionModeChanged?.connect?.(syncMode);
+    bridge.selectionChanged?.connect?.(syncSelection);
+    return () => {
+      bridge.categoryChanged?.disconnect?.(syncCategory);
+      bridge.selectionModeChanged?.disconnect?.(syncMode);
+      bridge.selectionChanged?.disconnect?.(syncSelection);
+    };
+  }, [bridge]);
+
+  useEffect(() => {
+    try { localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(savedViews)); }
+    catch { /* local view presets are optional when browser storage is disabled */ }
+  }, [savedViews]);
+
+  const visibleItems = useMemo(() => filterAndSortItems(items, filters, sortBy), [items, filters, sortBy]);
+  const stats = useMemo(() => ({
+    total: items.length,
+    completed: items.filter(completeOf).length,
+    favorites: items.filter((item) => Boolean(item.favorite ?? item.isFavorite ?? item.is_favorite)).length,
+  }), [items]);
+  const genres = useMemo(() => [...new Set(items.flatMap(itemGenres))].sort((a, b) => a.localeCompare(b)), [items]);
+  const title = page === "dashboard"
+    ? t("Collection analytics")
+    : section === "discover" ? t("Search & discovery")
+      : section === "collections" ? t("Saved collections")
+        : t(GACHA_CATEGORIES.find((entry) => entry.id === category)?.label || "Anime");
+
+  const setCategoryView = (next) => {
+    setSection("library");
+    onPageChange("library");
+    if (GACHA_CATEGORIES.some((entry) => entry.id === next)) bridge?.menuAction?.(`category:${next}`);
+  };
+  const search = (event) => {
+    event?.preventDefault?.();
+    bridge?.searchLibrary?.(query.trim(), naturalSearch);
+  };
+  const clearSearch = () => {
+    setQuery("");
+    bridge?.searchLibrary?.("", naturalSearch);
+  };
+  const changeFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
+  const toggleSelectionMode = () => bridge?.setSelectionMode?.(!selectionMode);
+  const toggleSelected = (item) => {
+    const id = idOf(item);
+    if (!id) return;
+    const value = !selected.has(id);
+    setSelected((before) => {
+      const after = new Set(before);
+      value ? after.add(id) : after.delete(id);
+      return after;
+    });
+    bridge?.setSelected?.(id, value);
+  };
+  const selectVisible = () => bridge?.setSelectedMany?.(JSON.stringify(visibleItems.map(idOf).filter(Boolean)), true);
+  const saveView = (event) => {
+    event.preventDefault();
+    const name = viewName.trim();
+    if (!name) return;
+    const entry = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name, category, query, naturalSearch, filters: { ...filters }, sortBy,
+    };
+    setSavedViews((current) => [...current.filter((view) => view.name.toLowerCase() !== name.toLowerCase()), entry]);
+    setViewName("");
+  };
+  const applyView = (view) => {
+    setSection("library");
+    onPageChange("library");
+    setFilters({ ...EMPTY_FILTERS, ...(view.filters || {}) });
+    setSortBy(view.sortBy || "title");
+    setQuery(view.query || "");
+    setNaturalSearch(Boolean(view.naturalSearch));
+    if (view.category && view.category !== category) setCategoryView(view.category);
+    bridge?.searchLibrary?.(view.query || "", Boolean(view.naturalSearch));
+  };
+  const navigate = (target) => {
+    if (target === "dashboard") {
+      setSection("library");
+      onPageChange("dashboard");
+    } else if (target === "discover") {
+      setSection("discover");
+      onPageChange("library");
+    } else if (target === "collections") {
+      setSection("collections");
+      onPageChange("library");
+    } else if (target === "recommendations") bridge?.menuAction?.("recommendations");
+    else if (target === "settings") bridge?.menuAction?.("settings");
+    else if (target === "import") bridge?.menuAction?.("import_xlsx");
+    else if (target === "export") bridge?.menuAction?.("export_xlsx");
+  };
+
+  if (page === "dashboard") return <div className="gv-shell" data-motion={motionAllowed ? "on" : "off"}>
+    <VaultSidebar category={category} section="dashboard" onCategory={setCategoryView} onNavigate={navigate} t={t} />
+    <main className="gv-main">
+      <VaultHeader title={title} count={stats.total} onAdd={() => bridge?.menuAction?.("add_media")} onSettings={() => navigate("settings")} t={t} />
+      <div className="gv-analytics"><Dashboard api={bridge} t={t} dateFormat={dateFormat} locale={language}
+        onBack={() => onPageChange("library")} onRecommendations={() => bridge?.openRecommendations?.()}
+        onOpenRecord={(id) => bridge?.openRecord?.(String(id))} /></div>
+    </main>
+  </div>;
+
+  return <div className="gv-shell" data-motion={motionAllowed ? "on" : "off"}>
+    <VaultSidebar category={category} section={section} onCategory={setCategoryView} onNavigate={navigate} t={t} />
+    <main className="gv-main">
+      <VaultHeader title={title} count={stats.total} onAdd={() => bridge?.menuAction?.("add_media")} onSettings={() => navigate("settings")} t={t} />
+      <section className="gv-content">
+        <div className="gv-banner">
+          <div><span className="gv-eyebrow">{t(section === "discover" ? "LOCAL DISCOVERY" : "COLLECTION INVENTORY")}</span>
+            <h1>{section === "discover" ? t("Find your next favorite") : t("Your collection, in focus")}</h1>
+            <p>{section === "discover" ? t("Search locally available library metadata. No external service receives your query.") : t("Artwork, progress and your own tiers — organized as a collection.")}</p>
+          </div>
+          <div className="gv-sigil" aria-hidden="true"><span>AV</span><i /></div>
+        </div>
+
+        <div className="gv-stats" aria-label={t("Current collection summary")}>
+          <VaultStat label={t("Entries in section")} value={stats.total} />
+          <VaultStat label={t("Completed") } value={stats.completed} />
+          <VaultStat label={t("Favorites")} value={stats.favorites} />
+        </div>
+
+        {section === "collections" ? <SavedViews views={savedViews} onApply={applyView}
+          onRemove={(id) => setSavedViews((before) => before.filter((view) => view.id !== id))} t={t} /> : <>
+          <section className="gv-tools" aria-label={t("Search and inventory controls")}>
+            <form className="gv-search" onSubmit={search}>
+              <div className="gv-search-field"><span aria-hidden="true">⌕</span>
+                <input aria-label={t("Search your library")} value={query} onChange={(event) => setQuery(event.target.value)}
+                  placeholder={naturalSearch ? t("Describe a story or premise…") : t("Search titles in your library…")} />
+                {query && <button type="button" onClick={clearSearch} aria-label={t("Clear search")}>×</button>}
+              </div>
+              <label className="gv-natural"><input type="checkbox" checked={naturalSearch} onChange={(event) => setNaturalSearch(event.target.checked)} />{t("Describe a story")}</label>
+              <button className="gv-search-submit" type="submit">{t("Search vault")}</button>
+            </form>
+            <div className="gv-filter-row">
+              <Filter label={t("Status")} value={filters.status} onChange={(value) => changeFilter("status", value)}
+                options={[...new Set(items.map((item) => text(item.status)).filter(Boolean))]} allLabel={t("All statuses")} t={t} />
+              <Filter label={t("My tier")} value={filters.tier} onChange={(value) => changeFilter("tier", value)}
+                options={[...new Set(items.map((item) => text(item.tier)).filter(Boolean))]} allLabel={t("All tiers")} t={t} />
+              <Filter label={t("Format")} value={filters.format} onChange={(value) => changeFilter("format", value)}
+                options={[...new Set(items.map((item) => text(item.type)).filter(Boolean))]} allLabel={t("All formats")} t={t} />
+              <Filter label={t("Genre")} value={filters.genre} onChange={(value) => changeFilter("genre", value)} options={genres} allLabel={t("All genres")} t={t} />
+              <label className="gv-filter"><span>{t("Progress")}</span><select value={filters.completion} onChange={(event) => changeFilter("completion", event.target.value)}>
+                <option value="all">{t("Any progress")}</option><option value="complete">{t("Completed")}</option><option value="unfinished">{t("In progress")}</option>
+              </select></label>
+              <label className="gv-favorite"><input type="checkbox" checked={filters.favorite} onChange={(event) => changeFilter("favorite", event.target.checked)} />{t("Favorites only")}</label>
+              <label className="gv-filter"><span>{t("Sort by")}</span><select value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
+                <option value="title">{t("Title A–Z")}</option><option value="title-desc">{t("Title Z–A")}</option>
+                <option value="tier">{t("My tier")}</option><option value="progress-desc">{t("Progress")}</option><option value="year">{t("Year")}</option>
+              </select></label>
+            </div>
+          </section>
+
+          <section className="gv-organize" aria-label={t("Saved collection views")}>
+            <form onSubmit={saveView} className="gv-save-view">
+              <span aria-hidden="true">◇</span><label htmlFor="gv-view-name">{t("Organize this view")}</label>
+              <input id="gv-view-name" value={viewName} onChange={(event) => setViewName(event.target.value)} maxLength={48} placeholder={t("Name a saved collection…")} />
+              <button type="submit" disabled={!viewName.trim()}>{t("Save view")}</button>
+            </form>
+            {savedViews.length > 0 && <div className="gv-view-chips">
+              {savedViews.map((view) => <div className="gv-view-chip" key={view.id}>
+                <button type="button" onClick={() => applyView(view)}>{view.name}</button>
+                <button type="button" className="gv-view-remove" aria-label={`${t("Remove")} ${view.name}`} onClick={() => setSavedViews((before) => before.filter((entry) => entry.id !== view.id))}>×</button>
+              </div>)}
+            </div>}
+          </section>
+
+          <div className="gv-list-head">
+            <div><span className="gv-eyebrow">{t(section === "discover" ? "LOCAL DISCOVERY" : "YOUR INVENTORY")}</span>
+              <h2>{t(GACHA_CATEGORIES.find((entry) => entry.id === category)?.label || "Anime")} <b>{visibleItems.length}</b></h2></div>
+            <div className="gv-selection-actions">
+              <button type="button" aria-pressed={selectionMode} onClick={toggleSelectionMode}>{selectionMode ? t("Exit select") : t("Select items")}</button>
+              {selectionMode && <>
+                <button type="button" onClick={selectVisible}>{t("Select visible")}</button>
+                <button type="button" onClick={() => bridge?.clearSelected?.()} disabled={!selected.size}>{t("Clear")}</button>
+                <button type="button" onClick={() => bridge?.menuAction?.("bulk_edit")} disabled={!selected.size}>{t("Edit selected")}</button>
+                <button type="button" onClick={() => bridge?.menuAction?.("delete_selected")} disabled={!selected.size}>{t("Delete selected")}</button>
+              </>}
+            </div>
+          </div>
+
+          {!ready ? <div className="gv-empty" role="status"><span className="gv-loader" />{t("Loading your collection…")}</div>
+            : visibleItems.length === 0 ? <div className="gv-empty"><span className="gv-empty-mark">◇</span><h3>{t("No entries match this view")}</h3><p>{t("Adjust a filter or add media to your library.")}</p><button type="button" onClick={() => bridge?.menuAction?.("add_media")}>{t("Add media")}</button></div>
+              : <div className="gv-card-grid">{visibleItems.map((item) => <VaultCard key={idOf(item) || item.title} item={item}
+                t={t} showProgress={showProgress} selected={selected.has(idOf(item))} selectionMode={selectionMode}
+                reveal={String(tierRevealId) === idOf(item)} cardEffects={cardEffects}
+                onOpen={() => selectionMode ? toggleSelected(item) : onOpen?.(item)}
+                onSelect={() => toggleSelected(item)} onMenu={() => bridge?.showMenu?.(idOf(item))} />)}</div>}
+        </>}
+        <footer className="gv-footer"><span>ANIMEVAULT · {t("GACHA VAULT EXPERIENCE")}</span><span>{t("Uses your library data only")}</span></footer>
+      </section>
+    </main>
+  </div>;
+}
+
+function VaultSidebar({ category, section, onCategory, onNavigate, t }) {
+  return <aside className="gv-sidebar">
+    <div className="gv-brand"><span className="gv-brand-mark">AV</span><div><strong>ANIMEVAULT</strong><small>{t("COLLECTION SYSTEM")}</small></div></div>
+    <span className="gv-nav-label">{t("OVERVIEW")}</span>
+    <button type="button" className={`gv-nav${section === "dashboard" ? " active" : ""}`} onClick={() => onNavigate("dashboard")}><i>⌂</i>{t("Dashboard")}</button>
+    <button type="button" className={`gv-nav${section === "discover" ? " active" : ""}`} onClick={() => onNavigate("discover")}><i>⌕</i>{t("Search & discovery")}</button>
+    <button type="button" className={`gv-nav${section === "collections" ? " active" : ""}`} onClick={() => onNavigate("collections")}><i>◇</i>{t("Collections")}</button>
+    <span className="gv-nav-label">{t("LIBRARY SECTIONS")}</span>
+    {GACHA_CATEGORIES.map((entry, index) => <button type="button" key={entry.id}
+      className={`gv-nav${category === entry.id && section === "library" ? " active" : ""}`} onClick={() => onCategory(entry.id)}>
+      <i className={`gv-nav-index gv-nav-index--${index}`}>{String(index + 1).padStart(2, "0")}</i>{t(entry.label)}{category === entry.id && section === "library" && <b />}
+    </button>)}
+    <div className="gv-sidebar-spacer" />
+    <button type="button" className="gv-nav" onClick={() => onNavigate("recommendations")}><i>✧</i>{t("Recommendations")}</button>
+    <div className="gv-utility"><button type="button" onClick={() => onNavigate("import")}>{t("Import")}</button><button type="button" onClick={() => onNavigate("export")}>{t("Export")}</button></div>
+    <button type="button" className="gv-settings" onClick={() => onNavigate("settings")}><i>⚙</i>{t("Settings")}</button>
+    <div className="gv-sidebar-status"><span />{t("LOCAL ARCHIVE ACTIVE")}</div>
+  </aside>;
+}
+
+function VaultHeader({ title, count, onAdd, onSettings, t }) {
+  return <header className="gv-header">
+    <div className="gv-crumb"><span>VAULT</span><i>/</i><strong>{title}</strong></div>
+    <div className="gv-header-actions"><span className="gv-entry-count"><b>{count}</b> {t("entries")}</span>
+      <button className="gv-add" type="button" onClick={onAdd}><span>＋</span>{t("Add media")}</button>
+      <button className="gv-settings-button" type="button" aria-label={t("Settings")} onClick={onSettings}>⚙</button>
+    </div>
+  </header>;
+}
+
+function VaultStat({ label, value }) {
+  return <div className="gv-stat"><span>{label}</span><strong>{value}</strong><i /></div>;
+}
+
+function Filter({ label, value, onChange, options, allLabel, t }) {
+  return <label className="gv-filter"><span>{label}</span><select value={value} onChange={(event) => onChange(event.target.value)}>
+    <option value="all">{allLabel}</option>
+    {options.map((option) => <option key={option} value={option.toLowerCase()}>{t(option)}</option>)}
+  </select></label>;
+}
+
+function SavedViews({ views, onApply, onRemove, t }) {
+  return <section className="gv-saved-page"><span className="gv-eyebrow">{t("YOUR ORGANIZED VIEWS")}</span><h2>{t("Saved collections")}</h2>
+    {views.length === 0 ? <div className="gv-empty"><span className="gv-empty-mark">◇</span><h3>{t("No saved views yet")}</h3><p>{t("Save an inventory view to return to it here.")}</p></div>
+      : <div className="gv-saved-grid">{views.map((view) => <article className="gv-saved-card" key={view.id}>
+        <span className="gv-eyebrow">{t(GACHA_CATEGORIES.find((entry) => entry.id === view.category)?.label || "Collection")}</span>
+        <h3>{view.name}</h3><p>{view.query || t("Saved filters and sort order")}</p>
+        <div><button type="button" onClick={() => onApply(view)}>{t("Open collection")}</button><button type="button" onClick={() => onRemove(view.id)} aria-label={`${t("Remove")} ${view.name}`}>×</button></div>
+      </article>)}</div>}
+  </section>;
+}
+
+function VaultCard({ item, t, showProgress, selected, selectionMode, reveal, cardEffects, onOpen, onSelect, onMenu }) {
+  const cover = coverOf(item);
+  const title = text(item.title) || t("Untitled media");
+  const tier = text(item.tier);
+  const progress = Number(item.progress) || 0;
+  const total = Number(item.total) || 0;
+  const percent = total > 0 ? Math.min(100, Math.max(0, progress / total * 100)) : 0;
+  const genres = itemGenres(item).slice(0, 2);
+  const format = text(item.type);
+  const mediaType = text(item.mediaType) || text(item.media_type);
+  const completed = completeOf(item);
+  return <article className={`gv-card ${rarityClass(tier)} ${rarityEffectClass(tier)}${selected ? " is-selected" : ""}${completed ? " is-complete" : ""}${reveal ? " is-revealing" : ""}`}
+    style={rarityStyle(tier)} onContextMenu={(event) => { event.preventDefault(); onMenu?.(); }}>
+    <button className="gv-card-open" type="button" aria-label={`${t("Inspect")} ${title}`} onClick={onOpen}>
+      <div className="gv-card-art">
+        {cover ? <img src={cover} alt="" loading="lazy" draggable="false" /> : <div className="gv-art-placeholder"><span>AV</span><small>{t("ARTWORK NOT AVAILABLE")}</small></div>}
+        <span className="gv-art-shade" />
+        <span className="gv-media-type">{t(mediaType || format || "Media")}</span>
+        {tier && <span className="gv-tier" title={`${t("My tier")}: ${tier}`}><b>{tier}</b><i>{rarityEmblem(tier)}</i></span>}
+        {completed && <span className="gv-complete-badge" title={t("Completed")}>✓ {t("Completed")}</span>}
+        <span className="gv-inspect">{t("Inspect entry")} <b>↗</b></span>
+        {cardEffects?.holographic && <span className="gv-foil" aria-hidden="true" />}
+      </div>
+      <div className="gv-card-info">
+        <strong className="gv-card-title" title={title}>{title}</strong>
+        <div className="gv-card-meta"><span>{t(text(item.status) || "Untracked")}</span>{format && format !== mediaType && <span>{t(format)}</span>}{genres.map((genre) => <span key={genre}>{t(genre)}</span>)}</div>
+        {showProgress && <div className="gv-progress">
+          <div><span>{t("Progress")}</span><b>{total > 0 ? `${progress} / ${total}` : progress}</b></div>
+          <span className="gv-progress-track" role="progressbar" aria-label={`${t("Progress")}: ${title}`}
+            aria-valuemin={0} aria-valuemax={total || Math.max(100, progress)} aria-valuenow={total > 0 ? Math.min(progress, total) : progress}>
+            <i style={{ width: `${total > 0 ? percent : progress > 0 ? 100 : 0}%` }} />
+          </span>
+        </div>}
+      </div>
+    </button>
+    {selectionMode && <button className="gv-select" type="button" aria-label={`${selected ? t("Deselect") : t("Select")} ${title}`} aria-pressed={selected} onClick={onSelect}>{selected ? "✓" : "＋"}</button>}
+    <button className="gv-card-menu" type="button" aria-label={`${t("Actions for")} ${title}`} onClick={onMenu}>•••</button>
+  </article>;
+}
