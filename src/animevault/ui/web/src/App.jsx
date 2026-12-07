@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Dashboard from "./Dashboard.jsx";
 import GachaVault from "./GachaVault.jsx";
 import { isRtlLocale, useLocalization } from "./localization";
+import GachaDetail from "./GachaDetail.jsx";
 import {
   rarityClass,
   rarityEffectClass,
@@ -494,7 +495,7 @@ export default function App() {
       page={page} onPageChange={setPage} t={t} language={language} dateFormat={dateFormat}
       showProgress={preferences.progress !== false} cardEffects={cardEffects}
       motionAllowed={motionAllowed} tierRevealId={tierRevealId} />
-    {open && <Detail item={open} onClose={onClose} t={t} />}
+          {open && <GachaDetail item={open} onClose={onClose} t={t} bridge={bridge} />}
     {tierEvolution && <TierEvolution event={tierEvolution} onClose={dismissTierEvolution} t={t} />}
   </div>;
 

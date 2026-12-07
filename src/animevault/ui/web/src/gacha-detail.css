@@ -1,0 +1,291 @@
+/* Gacha Vault record detail — collectible card language in a readable dialog. */
+
+.gvd-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(12px, 3vw, 34px);
+  background: rgba(2, 6, 16, .78);
+  backdrop-filter: blur(8px);
+  overflow: auto;
+}
+
+.gvd-dialog {
+  width: min(1100px, 96vw);
+  max-height: min(92vh, 980px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--gv-ink, #edf3fb) 22%, transparent);
+  border-top-color: color-mix(in srgb, var(--gv-metal, #d8bd85) 62%, transparent);
+  border-radius: 18px;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--gv-surface, #152541) 92%, var(--gv-bg, #081326)), var(--gv-bg, #081326) 55%);
+  box-shadow: 0 40px 110px rgba(0, 0, 0, .62), 0 0 40px color-mix(in srgb, var(--gv-accent, #86baff) 12%, transparent);
+  color: var(--gv-ink, #edf3fb);
+}
+
+.gvd-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--gv-ink, #edf3fb) 14%, transparent);
+  background: color-mix(in srgb, var(--gv-bg, #081326) 62%, transparent);
+}
+
+.gvd-eyebrow {
+  color: var(--gv-metal, #d8bd85);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .22em;
+}
+
+.gvd-bar-actions { display: flex; align-items: center; gap: 8px; }
+
+.gvd-icon {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--gv-ink, #edf3fb) 20%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--gv-surface, #152541) 55%, transparent);
+  color: var(--gv-ink, #edf3fb);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.gvd-icon:hover { border-color: color-mix(in srgb, var(--gv-metal, #d8bd85) 65%, transparent); }
+
+.gvd-body {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(20px, 3vw, 34px);
+  padding: clamp(18px, 2.6vw, 30px);
+  overflow: auto;
+  min-height: 0;
+}
+
+.gvd-card {
+  width: 100%;
+  max-width: 320px;
+  aspect-ratio: 5 / 7;
+  margin: 0 auto;
+  filter: drop-shadow(0 22px 40px rgba(0, 0, 0, .5));
+}
+
+.gvd-face { box-shadow: 0 0 0 1px color-mix(in srgb, var(--gv-metal, #d8bd85) 18%, transparent); transform: none; }
+
+.gvd-plate { height: 24%; }
+
+.gvd-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.gvd-heading h2 {
+  margin: 10px 0 4px;
+  color: var(--gv-ink, #edf3fb);
+  font: 800 clamp(20px, 2.2vw, 28px)/1.15 Cinzel, Georgia, serif;
+  letter-spacing: -.01em;
+}
+
+.gvd-native {
+  margin: 0;
+  color: var(--gv-muted, color-mix(in srgb, var(--gv-ink, #edf3fb) 62%, transparent));
+  font-size: 12px;
+}
+
+.gvd-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.gvd-chip { position: static; font-size: 10px; }
+
+.gvd-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px 4px 5px;
+  border: 1px solid color-mix(in srgb, var(--gv-metal, #d8bd85) 50%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gv-surface, #152541) 60%, transparent);
+  color: var(--gv-ink, #edf3fb);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+.gvd-tier .gvc-crest {
+  width: 32px;
+  height: 34px;
+  position: relative;
+  right: auto;
+  top: auto;
+  filter: none;
+}
+
+.gvd-tier .gvc-crest em { font-size: 14px; }
+.gvd-tier .gvc-crest.l2 em { font-size: 15px; }
+.gvd-tier .gvc-crest.l3 em { font-size: 11px; }
+.gvd-tier .gvc-crest.w::before,
+.gvd-tier .gvc-crest.w::after { top: 2px; width: 9px; height: 18px; }
+
+.gvd-status {
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--gv-ink, #edf3fb) 20%, transparent);
+  border-radius: 999px;
+  color: var(--gv-muted, color-mix(in srgb, var(--gv-ink, #edf3fb) 68%, transparent));
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.gvd-status--completed { color: #a6f7c8; border-color: rgba(166, 247, 200, .55); }
+.gvd-status--watching, .gvd-status--reading { color: #9aefff; border-color: rgba(154, 239, 255, .45); }
+.gvd-status--plan-to-watch, .gvd-status--plan-to-read { color: #c9b8ff; border-color: rgba(201, 184, 255, .42); }
+.gvd-status--dropped, .gvd-status--on-hold { color: #f0b788; border-color: rgba(240, 183, 136, .42); }
+
+.gvd-fav { color: #ff7aa8; font-size: 11px; text-shadow: 0 0 10px rgba(255, 61, 127, .65); }
+.gvd-rating { color: #ffe1a0; font-size: 11px; letter-spacing: .06em; }
+
+.gvd-synopsis {
+  margin: 12px 0 0;
+  color: var(--gv-muted, color-mix(in srgb, var(--gv-ink, #edf3fb) 72%, transparent));
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.gvd-progress { display: flex; flex-direction: column; gap: 7px; }
+
+.gvd-progress-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--gv-muted, color-mix(in srgb, var(--gv-ink, #edf3fb) 65%, transparent));
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.gvd-progress-track {
+  height: 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gv-ink, #edf3fb) 16%, transparent);
+  overflow: hidden;
+}
+
+.gvd-progress-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--gv-accent, #86baff), var(--gv-metal, #d8bd85));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--gv-accent, #86baff) 65%, transparent);
+}
+
+.gvd-sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.gvd-sections .gvd-section:last-child { grid-column: 1 / -1; }
+
+.gvd-section {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--gv-ink, #edf3fb) 13%, transparent);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--gv-surface, #152541) 38%, transparent);
+}
+
+.gvd-section h3 {
+  margin: 0 0 8px;
+  color: var(--gv-metal, #d8bd85);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+}
+
+.gvd-section dl { margin: 0; display: flex; flex-direction: column; gap: 5px; }
+
+.gvd-row {
+  display: grid;
+  grid-template-columns: minmax(78px, 34%) 1fr;
+  gap: 10px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.gvd-row dt { color: var(--gv-muted, color-mix(in srgb, var(--gv-ink, #edf3fb) 60%, transparent)); }
+.gvd-row dd {
+  margin: 0;
+  color: var(--gv-ink, #edf3fb);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.gvd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  padding-top: 4px;
+}
+
+.gvd-btn {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--gv-ink, #edf3fb) 22%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--gv-surface, #152541) 55%, transparent);
+  color: var(--gv-ink, #edf3fb);
+  font: 700 11px/1 "Barlow Condensed", "Bahnschrift", sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.gvd-btn:hover { border-color: color-mix(in srgb, var(--gv-metal, #d8bd85) 70%, transparent); }
+
+.gvd-btn--go {
+  border-color: transparent;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--gv-metal, #d8bd85) 82%, white), var(--gv-accent, #86baff));
+  color: #101828;
+}
+
+.gvd-hint {
+  flex: 1 1 100%;
+  color: var(--gv-muted, color-mix(in srgb, var(--gv-ink, #edf3fb) 55%, transparent));
+  font-size: 10px;
+}
+
+@media (max-width: 900px) {
+  .gvd-body { grid-template-columns: 1fr; justify-items: center; }
+  .gvd-info { width: 100%; }
+  .gvd-card { max-width: 260px; }
+}
+
+@media (max-width: 620px) {
+  .gvd-sections { grid-template-columns: 1fr; }
+  .gvd-dialog { max-height: 94vh; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gvd-scrim, .gvd-dialog { animation: none !important; }
+}

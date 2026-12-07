@@ -1,0 +1,181 @@
+/* Gacha recommendation cards: the collectible card language, rec-specific data. */
+
+.grc-card {
+  width: min(100%, 310px);
+  min-height: 640px;
+  aspect-ratio: auto;
+  cursor: default;
+  margin: 0 auto;
+}
+
+.grc-card .gvc-front { transform: none; }
+
+.grc-card .gvc-tilt {
+  transition: transform .18s ease-out;
+}
+
+.grc-card .gvc-win {
+  position: absolute;
+  left: 5%;
+  right: 5%;
+  top: 5%;
+  bottom: 44%;
+}
+
+.grc-card .gvc-plate {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: 3.4%;
+  height: auto;
+  max-height: 45%;
+  overflow: auto;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 8px 10px 9px;
+  scrollbar-width: thin;
+}
+
+.grc-card .gvc-plate h3 {
+  font-size: 15px;
+  line-height: 1.15;
+}
+
+.grc-card .gvc-meta {
+  font-size: 9.5px;
+  gap: 8px;
+}
+
+.grc-card .gvc-meta span:last-child {
+  color: var(--gv-metal, #d8bd85);
+  letter-spacing: .16em;
+}
+
+.grc-match {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 4;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--c1, #cbd5e1) 65%, transparent);
+  border-radius: 999px;
+  background: rgba(7, 10, 24, .82);
+  color: #f4f6fb;
+  font: 800 11px/1 "Barlow Condensed", "Bahnschrift", sans-serif;
+  letter-spacing: .08em;
+  backdrop-filter: blur(4px);
+}
+
+.grc-match-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 7px;
+  align-items: center;
+  color: var(--gv-muted, color-mix(in srgb, var(--gv-ink, #edf3fb) 65%, transparent));
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.grc-match-row b {
+  color: var(--gv-metal, #d8bd85);
+  font-size: 10px;
+  letter-spacing: .04em;
+}
+
+.grc-match-bar {
+  flex: 1 1 auto;
+  height: 5px;
+  margin: 0;
+}
+
+.grc-match-bar i {
+  background: linear-gradient(90deg, var(--c2, #475569), var(--c1, #cbd5e1));
+}
+
+.grc-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.grc-tags span {
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--gv-metal, #d8bd85) 35%, transparent);
+  border-radius: 999px;
+  color: var(--gv-muted, color-mix(in srgb, var(--gv-ink, #edf3fb) 70%, transparent));
+  font-size: 8.5px;
+  letter-spacing: .06em;
+}
+
+.grc-why {
+  margin: 0;
+  padding-left: 12px;
+  color: var(--gv-muted, color-mix(in srgb, var(--gv-ink, #edf3fb) 72%, transparent));
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.grc-why li::before {
+  margin-right: 4px;
+  color: var(--gv-metal, #d8bd85);
+}
+
+.grc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 1px;
+}
+
+.grc-go {
+  flex: 1 1 100%;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--gv-metal, #d8bd85) 82%, white), var(--gv-accent, #86baff));
+  color: #101828;
+  font: 800 10px/1 "Barlow Condensed", "Bahnschrift", sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.grc-go:hover { filter: brightness(1.06); }
+
+.grc-actions > button:not(.grc-go) {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--gv-ink, #edf3fb) 22%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--gv-surface, #152541) 55%, transparent);
+  color: var(--gv-ink, #edf3fb);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.grc-actions > button:not(.grc-go):hover {
+  border-color: color-mix(in srgb, var(--gv-metal, #d8bd85) 70%, transparent);
+}
+
+.grc-card .gvc-plate::-webkit-scrollbar { width: 6px; }
+.grc-card .gvc-plate::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--gv-metal, #d8bd85) 40%, transparent);
+  border-radius: 999px;
+}
+
+.grc-card.is-selected { outline: 2px solid var(--gv-accent, #86baff); outline-offset: 4px; }
+
+@media (max-width: 760px) {
+  .grc-card { min-height: 600px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grc-card .gvc-tilt,
+  .grc-card .gvc-holo { transition: none !important; }
+}

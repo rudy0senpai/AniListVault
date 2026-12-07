@@ -4,6 +4,7 @@ import "./recommendations.css";
 import "./recommendations-gacha.css";
 import "./midnight.css";
 import { SAMPLE_RECS } from "./sampleRecs";
+import { GachaRecCard } from "./GachaRecCard.jsx";
 
 const MODES = [
   { key: "balanced", label: "Balanced", tip: "A mix of your taste, fan picks and quality" },
@@ -269,7 +270,9 @@ export default function Recommendations() {
       )}
 
       {!error && data && (shown.length ? (
-        <div className="rc-grid">{shown.map((it) => <RecCard key={it.id} it={it} onAct={act} onOpen={open} api={api} />)}</div>
+        <div className="rc-grid">{shown.map((it) => experienceId === "gacha-vault"
+          ? <GachaRecCard key={it.id} it={it} onAct={act} onOpen={open} api={api} />
+          : <RecCard key={it.id} it={it} onAct={act} onOpen={open} api={api} />)}</div>
       ) : (
         <div className="glass rc-state">
           <p>{items.length ? "No picks match these filters." : "No recommendations yet. Add and rate more anime, then refresh."}</p>

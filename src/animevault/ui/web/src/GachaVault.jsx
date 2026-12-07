@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Dashboard from "./Dashboard.jsx";
+import GachaDashboard from "./GachaDashboard.jsx";
 import { GachaCard } from "./GachaCard.jsx";
 import { GACHA_CATEGORIES, filterAndSortItems } from "./gachaVaultLogic.mjs";
 import "./gacha-vault.css";
@@ -83,12 +83,16 @@ export default function GachaVault({
     catch { /* local view presets are optional when browser storage is disabled */ }
   }, [savedViews]);
 
-  const visibleItems = useMemo(() => filterAndSortItems(items, filters, sortBy), [items, filters, sortBy]);
+  const sectionItems = useMemo(
+    () => items.filter((item) => (text(item.mediaType).toLowerCase() || category) === category),
+    [items, category],
+  );
+  const visibleItems = useMemo(() => filterAndSortItems(sectionItems, filters, sortBy), [sectionItems, filters, sortBy]);
   const stats = useMemo(() => ({
-    total: items.length,
-    completed: items.filter(completeOf).length,
-    favorites: items.filter((item) => Boolean(item.favorite ?? item.isFavorite ?? item.is_favorite)).length,
-  }), [items]);
+    total: sectionItems.length,
+    completed: sectionItems.filter(completeOf).length,
+    favorites: sectionItems.filter((item) => Boolean(item.favorite ?? item.isFavorite ?? item.is_favorite)).length,
+  }), [sectionItems]);
   const genres = useMemo(() => [...new Set(items.flatMap(itemGenres))].sort((a, b) => a.localeCompare(b)), [items]);
   const title = page === "dashboard"
     ? t("Collection analytics")
@@ -228,10 +232,13 @@ export default function GachaVault({
   if (page === "dashboard") return <div className="gv-shell" data-motion={motionAllowed ? "on" : "off"}>
     <VaultSidebar category={category} section="dashboard" onCategory={setCategoryView} onNavigate={navigate} t={t} />
     <main className="gv-main">
-      <VaultHeader title={title} count={stats.total} onAdd={() => bridge?.menuAction?.("add_media")} onSettings={() => navigate("settings")} t={t} />
-      <div className="gv-analytics"><Dashboard api={bridge} t={t} dateFormat={dateFormat} locale={language}
-        onBack={() => onPageChange("library")} onRecommendations={() => bridge?.openRecommendations?.()}
-        onOpenRecord={(id) => bridge?.openRecord?.(String(id))} /></div>
+      <VaultHeader title={title} count={items.length} onAdd={() => bridge?.menuAction?.("add_media")} onSettings={() => navigate("settings")} t={t} />
+      <div className="gv-analytics"><GachaDashboard items={items} t={t}
+        onOpenRecord={(id) => {
+          const item = items.find((entry) => idOf(entry) === String(id));
+          if (item) onOpen?.(item);
+        }}
+        onRecommendations={() => bridge?.openRecommendations?.()} /></div>
     </main>
   </div>;
 
