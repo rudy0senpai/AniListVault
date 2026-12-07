@@ -5,7 +5,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Iterable
 
 from PySide6.QtCore import QObject, QUrl, QUrlQuery, QTimer, Signal, Slot
 from PySide6.QtGui import QAction, QCursor, QColor
@@ -224,15 +224,43 @@ class LibraryBridge(QObject):
         "toggle_selection_mode",
     })
 
-    # (action, handler_attribute) pairs resolved via getattr instead of a
-    # static dict, so missing methods are fail-closed instead of silent.
-    ATTR_RESOLVED_ACTIONS = {
-        "backup_now": "_on_backup",
-        "clear_cache": "_on_clear_cache",
-        "check_for_updates": "_on_check_for_updates",
-        "view_licenses": "_on_view_licenses",
-        "bulk_edit": "_on_bulk_edit_selected",
+    # Canonical menu actions and their MainWindow handler. Values are method
+    # names resolved with getattr at dispatch time, so a missing/renamed owner
+    # method cannot break dispatch or construction. Export and bulk actions
+    # carry their fixed arguments.
+    MENU_ACTION_SPECS = {
+        "add_media": ("_on_add", ()),
+        "dashboard": ("_show_dashboard", ()),
+        "recommendations": ("_show_recommendations", ()),
+        "settings": ("_show_settings_panel", ()),
+        "settings_panel": ("_show_settings_panel", ()),
+        "import_xlsx": ("_on_import_xlsx", ()),
+        "import_csv": ("_on_import_csv", ()),
+        "import_sql": ("_on_import_sql", ()),
+        "export_csv": ("_on_export", ("csv",)),
+        "export_xlsx": ("_on_export", ("xlsx",)),
+        "export_ods": ("_on_export", ("ods",)),
+        "export_sql": ("_on_export", ("sql",)),
+        "backup": ("_on_backup", ()),
+        "fetch_missing": ("_on_bulk_enrich", (False,)),
+        "refresh_all": ("_on_bulk_enrich", (True,)),
+        "cloud_sync": ("_on_cloud_sync", ()),
+        "about": ("_show_about", ()),
+        "open_readme": ("_show_readme", ()),
+        "delete_selected": ("_on_delete_selected", ()),
+        "bulk_edit": ("_on_bulk_edit_selected", ()),
+        "retry_failed": ("_retry_failed_enrichment", ()),
+        "toggle_selection_mode": ("_toggle_selection_mode", ()),
     }
+
+    # Actions that open modal UI and must be deferred off the WebChannel
+    # callback, matching the previous deferral behavior (the static
+    # dispatcher deferred add_media, settings and settings_panel only).
+    DEFERRED_MENU_ACTIONS = frozenset({
+        "add_media",
+        "settings",
+        "settings_panel",
+    })
 
     def __init__(self, owner: Any) -> None:
         super().__init__(owner)
@@ -433,6 +461,10 @@ class LibraryBridge(QObject):
     @Slot(str)
     def menuAction(self, action: str) -> None:
         owner = self._owner
+        if not isinstance(action, str):
+            logger.error("Invalid menu action argument: %r", action)
+            return
+
         if action.startswith("category:"):
             category = action.partition(":")[2]
             if category in {"anime", "manga", "manhwa", "manhua"}:
@@ -448,65 +480,47 @@ class LibraryBridge(QObject):
             )
             return
 
-        # 2) Resolve the handler.
-        handler: Callable[['MainWindow'], None] | None = None
-        method_name = self.ATTR_RESOLVED_ACTIONS.get(action)
-        if method_name is not None:
-            handler = getattr(owner, method_name, None)
-            if not callable(handler):
-                logger.error(
-                    "Action handler unavailable: %s (owner=%s)",
-                    method_name, type(owner).__name__,
-                )
-                return
-        else:
-            # Static dict fallback (kept for backwards compatibility).
-            handlers = {
-                "add_media": lambda: QTimer.singleShot(0, owner._on_add),
-                "dashboard": owner._show_dashboard,
-                "recommendations": owner._show_recommendations,
-                "settings": lambda: QTimer.singleShot(0, owner._show_settings_panel),
-                "settings_panel": lambda: QTimer.singleShot(0, owner._show_settings_panel),
-                "import_xlsx": owner._on_import_xlsx,
-                "import_csv": owner._on_import_csv,
-                "import_sql": owner._on_import_sql,
-                "export_csv": lambda: owner._on_export("csv"),
-                "export_xlsx": lambda: owner._on_export("xlsx"),
-                "export_ods": lambda: owner._on_export("ods"),
-                "export_sql": lambda: owner._on_export("sql"),
-                "backup": owner._on_backup,
-                "fetch_missing": lambda: owner._on_bulk_enrich(False),
-                "refresh_all": lambda: owner._on_bulk_enrich(True),
-                "cloud_sync": owner._on_cloud_sync,
-                "about": owner._show_about,
-                "open_readme": owner._show_readme,
-                "delete_selected": owner._on_delete_selected,
-                "retry_failed": owner._retry_failed_enrichment,
-                "toggle_selection_mode": owner._toggle_selection_mode,
-            }
-            handler = handlers.get(action)
-
-        if handler is None:
-            logger.error("No handler resolved for action: %s", action)
+        # 2) Resolve the handler lazily. A missing/renamed owner method is
+        #    reported and skipped; it must not prevent unrelated actions.
+        method_name, args = self.MENU_ACTION_SPECS.get(action, (None, ()))
+        if method_name is None:
+            logger.error("No handler registered for canonical action: %s", action)
+            return
+        handler = getattr(owner, method_name, None)
+        if not callable(handler):
+            logger.error(
+                "Action handler unavailable: %s for action %s (owner=%s)",
+                method_name, action, type(owner).__name__,
+            )
             return
 
-        # 3) Execute with diagnostic logging (no bare tracebacks to UI).
-        try:
-            logger.info("menuAction: action=%s handler=%s owner=%s",
-                        action, getattr(handler, '__name__', str(handler)),
-                        type(owner).__name__)
-            handler()
-        except Exception as exc:
-            # Fail-safe: log detail server-side, show a user-friendly message.
-            logger.exception("Failed to execute menuAction %s", action)
+        def invoke() -> None:
             try:
-                QMessageBox.critical(
-                    owner, "Action failed",
-                    f"Could not complete the action. Please try again.\n\n"
-                    f"Details: {exc.__class__.__name__}",
-                )
-            except Exception:
-                pass
+                if args:
+                    handler(*args)
+                else:
+                    handler()
+            except Exception as exc:
+                # Fail-safe: log detail server-side, show a user-friendly message.
+                logger.exception("Failed to execute menuAction %s", action)
+                try:
+                    QMessageBox.critical(
+                        owner, "Action failed",
+                        f"Could not complete the action. Please try again.\n\n"
+                        f"Details: {exc.__class__.__name__}",
+                    )
+                except Exception:
+                    pass
+
+        # 3) Execute with diagnostic logging (no bare tracebacks to UI).
+        logger.info(
+            "menuAction: action=%s handler=%s owner=%s",
+            action, method_name, type(owner).__name__,
+        )
+        if action in self.DEFERRED_MENU_ACTIONS:
+            QTimer.singleShot(0, invoke)
+        else:
+            invoke()
 
     @Slot(result=str)
     def getLibrary(self) -> str:

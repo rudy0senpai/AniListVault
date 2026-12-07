@@ -51,10 +51,11 @@ def test_close_button_saves_appearance_preferences(qt_app, isolated_settings):
     dialog.close()
 
 
-def test_application_stylesheet_uses_glass_layers_and_clear_focus_states(qt_app):
+def test_application_stylesheet_uses_flat_midnight_layers_and_clear_focus_states(qt_app):
     style = application_stylesheet()
     assert "#headerBar" in style and "#searchRow" in style
-    assert "background-color: rgba(18, 23, 34, 232)" in style
+    assert "background-color: #131a2e" in style
+    assert "rgba(18, 23, 34, 232)" not in style
     assert "QPushButton:focus" in style
     assert "QPushButton#primaryButton" in style
 

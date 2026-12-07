@@ -5,6 +5,7 @@ import TopBar from "./TopBar.jsx";
 import { useLibrary } from "./bridge.js";
 import SettingsSurface from "./LiquidSettings.jsx";
 import "./index.css";
+import "./midnight.css";
 
 function TopBarSurface() {
   const { bridge } = useLibrary();

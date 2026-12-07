@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./liquid-glass.css"; // shared glass tokens + .glass surface
 import "./recommendations.css";
 import "./recommendations-gacha.css";
+import "./midnight.css";
 import { SAMPLE_RECS } from "./sampleRecs";
 
 const MODES = [

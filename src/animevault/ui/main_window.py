@@ -1538,6 +1538,19 @@ class MainWindow(QMainWindow):
 
     # ── Menus / dialogs ────────────────────────────────────────────
 
+    def _show_about(self) -> None:
+        """Show the established About dialog with version and build details."""
+        from animevault import __version__
+
+        QMessageBox.about(
+            self,
+            "About AnimeVault",
+            f"<b>AnimeVault</b> v{__version__}<br>"
+            "Anime, Manga, Manhwa and Manhua library manager with "
+            "multi-provider metadata enrichment.<br><br>"
+            "Built with PySide6 and SQLite.",
+        )
+
     def _show_readme(self) -> None:
         """Open the canonical AniListVault README on GitHub."""
         self._open_external_url(

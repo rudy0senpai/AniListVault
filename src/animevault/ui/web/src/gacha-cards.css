@@ -1,0 +1,629 @@
+/* Authoritative Gacha Vault Card System — reproduced from AnimeVault Gacha Cards.html */
+
+/* ---- tier tokens ---- */
+.gvc-card[data-t="SSS"] { --c1: #fff0a8; --c2: #ff9d1c; --g: 255, 190, 60; --holo: .95; }
+.gvc-card[data-t="SS"]  { --c1: #ffb3e6; --c2: #c13cff; --g: 225, 90, 255; --holo: .85; }
+.gvc-card[data-t="S"]   { --c1: #c9b8ff; --c2: #6d4bff; --g: 130, 100, 255; --holo: .75; }
+.gvc-card[data-t="A"]   { --c1: #9aefff; --c2: #2a8bff; --g: 70, 170, 255; --holo: .6; }
+.gvc-card[data-t="B"]   { --c1: #a6f7c8; --c2: #1f9d6a; --g: 60, 200, 140; --holo: .45; }
+.gvc-card[data-t="C"]   { --c1: #eef2fb; --c2: #8793ab; --g: 170, 185, 210; --holo: .35; }
+.gvc-card[data-t="D"]   { --c1: #f0b788; --c2: #8a5230; --g: 200, 130, 80; --holo: .25; }
+.gvc-card[data-t="E"]   { --c1: #b8bdc9; --c2: #5a6070; --g: 130, 135, 150; --holo: .15; }
+.gvc-card[data-t="F"]   { --c1: #7d818c; --c2: #34363f; --g: 90, 92, 100; --holo: .08; }
+.gvc-card[data-t=""]    { --c1: #cbd5e1; --c2: #475569; --g: 148, 163, 184; --holo: .12; }
+
+/* ---- grid ---- */
+.gv-card-grid.gvc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 26px 20px;
+  justify-items: center;
+  align-items: start;
+}
+
+/* ---- card ---- */
+.gvc-card {
+  --rx: 0deg;
+  --ry: 0deg;
+  --mx: 50%;
+  --my: 50%;
+  --plate: #0a0f22;
+  width: min(100%, 264px);
+  aspect-ratio: 5 / 7;
+  position: relative;
+  perspective: 900px;
+  cursor: pointer;
+  border-radius: 16px;
+  user-select: none;
+  outline: none;
+}
+
+.gvc-card:focus-visible {
+  outline: 2px solid var(--c1, #a78bfa);
+  outline-offset: 4px;
+}
+
+.gvc-card.is-selected {
+  outline: 2px solid var(--gv-accent, #86baff);
+  outline-offset: 4px;
+}
+
+.gvc-tilt {
+  position: absolute;
+  inset: 0;
+  transform: rotateX(var(--rx)) rotateY(var(--ry));
+  transform-style: preserve-3d;
+  transition: transform .15s ease-out;
+}
+
+.gvc-card:not(:hover) .gvc-tilt {
+  transition: transform .5s ease;
+}
+
+.gvc-inner {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transition: transform 1s cubic-bezier(.2, .8, .2, 1);
+}
+
+.gvc-card.up .gvc-inner {
+  transform: rotateY(180deg);
+}
+
+.gvc-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  overflow: hidden;
+}
+
+.gvc-card.up {
+  filter: drop-shadow(0 18px 34px rgba(var(--g), .45));
+}
+
+.gvc-card.is-revealing .gvc-inner {
+  transition: transform 1s cubic-bezier(.2, .8, .2, 1);
+}
+
+/* ---- back face ---- */
+.gvc-back {
+  background: radial-gradient(circle at 50% 50%, #2b1d5c, #0b0820 70%);
+  border: 2px solid #cfae5a;
+  box-shadow: inset 0 0 0 5px #0b0820, inset 0 0 0 6px #7a6330;
+}
+
+.gvc-back::before {
+  content: "";
+  position: absolute;
+  inset: 18%;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, #cfae5a, #7c5cff, #38bdf8, #cfae5a);
+  -webkit-mask: radial-gradient(circle, transparent 58%, #000 60%, #000 66%, transparent 68%);
+  mask: radial-gradient(circle, transparent 58%, #000 60%, #000 66%, transparent 68%);
+}
+
+.gvc-card:not(.up) .gvc-back::before {
+  animation: gvc-spin 14s linear infinite;
+}
+
+.gvc-back b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 800 44px Cinzel, Georgia, serif;
+  color: #e9d28f;
+  letter-spacing: -.04em;
+  text-shadow: 0 0 18px #7c5cff;
+}
+
+.gvc-back i {
+  position: absolute;
+  left: 50%;
+  bottom: 7%;
+  transform: translateX(-50%);
+  font: 600 10px "Barlow Condensed", "Bahnschrift", sans-serif;
+  letter-spacing: .3em;
+  color: #a58f55;
+  font-style: normal;
+}
+
+@keyframes gvc-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ---- front face ---- */
+.gvc-front {
+  transform: rotateY(180deg);
+  padding: 3.2%;
+  background: linear-gradient(145deg, var(--c1), var(--c2) 38%, #1a1440 62%, var(--c2) 85%, var(--c1));
+}
+
+.gvc-front::before,
+.gvc-front::after {
+  content: "";
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--c1);
+  z-index: 4;
+  pointer-events: none;
+}
+
+.gvc-front::before {
+  left: 7px;
+  top: 7px;
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 10px 0 0 0;
+}
+
+.gvc-front::after {
+  right: 7px;
+  bottom: 26%;
+  border-left: 0;
+  border-top: 0;
+  border-radius: 0 0 10px 0;
+}
+
+/* ---- artwork window ---- */
+.gvc-win {
+  position: absolute;
+  left: 5%;
+  right: 5%;
+  top: 5%;
+  bottom: 27%;
+  border-radius: 9px;
+  overflow: hidden;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, .55), 0 0 0 3px var(--c1);
+}
+
+.gvc-art {
+  position: absolute;
+  inset: 0;
+  --h: 265;
+  background:
+    repeating-conic-gradient(from 8deg at 50% 46%, hsla(var(--h), 95%, 75%, .34) 0 5deg, transparent 5deg 13deg),
+    radial-gradient(circle at 50% 46%, hsl(var(--h) 95% 78%) 0, hsl(var(--h) 75% 46%) 30%, hsl(var(--h) 60% 14%) 85%);
+}
+
+.gvc-art--empty::before {
+  content: attr(data-g);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 800 130px / 1 Cinzel, Georgia, serif;
+  color: rgba(255, 255, 255, .14);
+  -webkit-text-stroke: 2px rgba(255, 255, 255, .5);
+  transform: translateY(-3%);
+}
+
+.gvc-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, .85) 0 1.5px, transparent 2px) 0 0 / 46px 52px,
+    radial-gradient(circle, rgba(255, 255, 255, .55) 0 1px, transparent 1.6px) 20px 24px / 31px 37px;
+  opacity: .38;
+}
+
+.gvc-card:hover .gvc-art::after {
+  animation: gvc-drift 9s linear infinite;
+  opacity: .72;
+}
+
+@keyframes gvc-drift {
+  to { background-position: 0 52px, 20px 61px; }
+}
+
+.gvc-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.gvc-art-tint {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, hsla(var(--h), 80%, 50%, .14) 0%, transparent 32%, rgba(6, 9, 22, .62) 100%);
+}
+
+.gvc-chip {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 3;
+  font: 700 11px "Barlow Condensed", "Bahnschrift", sans-serif;
+  letter-spacing: .12em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(7, 10, 24, .76);
+  border: 1px solid hsla(var(--h, 265), 90%, 74%, .85);
+  color: hsl(var(--h, 265) 95% 84%);
+  backdrop-filter: blur(4px);
+}
+
+.gvc-new {
+  position: absolute;
+  left: 50%;
+  top: -1px;
+  transform: translateX(-50%);
+  z-index: 5;
+  font: 800 12px "Barlow Condensed", "Bahnschrift", sans-serif;
+  letter-spacing: .12em;
+  color: #3b2500;
+  padding: 2px 22px 3px;
+  background: linear-gradient(#ffe98a, #f2a712);
+  clip-path: polygon(0 0, 100% 0, 88% 100%, 12% 100%);
+}
+
+.gvc-fav {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 3;
+  color: #ff7aa8;
+  font-size: 16px;
+  text-shadow: 0 0 8px #ff3d7f;
+}
+
+.gvc-complete-chip {
+  position: absolute;
+  left: 30px;
+  bottom: 9px;
+  z-index: 3;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(166, 247, 200, .65);
+  background: rgba(7, 15, 28, .78);
+  color: #a6f7c8;
+  font: 700 9px / 1.1 "Barlow Condensed", "Bahnschrift", sans-serif;
+  letter-spacing: .09em;
+}
+
+.gvc-card:not(.has-fav) .gvc-complete-chip {
+  left: 8px;
+}
+
+/* ---- tier crest ---- */
+.gvc-crest {
+  position: absolute;
+  right: 3px;
+  top: 6px;
+  z-index: 6;
+  width: 58px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .6));
+}
+
+.gvc-hex {
+  position: absolute;
+  inset: 6px 8px;
+  clip-path: polygon(50% 0, 100% 24%, 100% 76%, 50% 100%, 0 76%, 0 24%);
+  background: linear-gradient(160deg, var(--c1), var(--c2));
+}
+
+.gvc-hex::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  clip-path: inherit;
+  background: linear-gradient(160deg, #2a1e5a, #0d0a26);
+}
+
+.gvc-hex::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, .85) 50%, transparent 60%) -120% 0 / 250% 100% no-repeat;
+}
+
+.gvc-crest.w::before,
+.gvc-crest.w::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  width: 16px;
+  height: 30px;
+  background: linear-gradient(var(--c1), var(--c2));
+  clip-path: polygon(100% 0, 0 18%, 40% 50%, 0 70%, 100% 100%);
+}
+
+.gvc-crest.w::before { left: -4px; }
+.gvc-crest.w::after { right: -4px; transform: scaleX(-1); }
+
+.gvc-crest em {
+  position: relative;
+  font: 800 24px / 1 "Barlow Condensed", "Bahnschrift", sans-serif;
+  font-style: normal;
+  color: var(--c1);
+  -webkit-text-stroke: .5px var(--c2);
+  text-shadow: 0 0 10px rgba(var(--g), .9);
+}
+
+.gvc-crest.l3 em { font-size: 19px; letter-spacing: -.5px; }
+.gvc-crest.l2 em { font-size: 21px; }
+
+.gvc-card.up.is-revealing .gvc-crest {
+  animation: gvc-slam .8s .55s cubic-bezier(.2, 1.4, .4, 1) both;
+}
+
+.gvc-card.up.is-revealing .gvc-crest .gvc-hex::after {
+  animation: gvc-sheen 1.2s 1.2s ease-out 1;
+}
+
+.gvc-card.up:hover .gvc-crest .gvc-hex::after {
+  animation: gvc-sheen 1s ease-out 1;
+}
+
+@keyframes gvc-slam {
+  0% { transform: scale(4) rotate(-12deg); opacity: 0; }
+  55% { transform: scale(.88); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+@keyframes gvc-sheen {
+  to { background-position: 220% 0; }
+}
+
+.gvc-ring {
+  position: absolute;
+  inset: -2px;
+  border-radius: 18px;
+  border: 3px solid var(--c1);
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: 0 0 40px rgb(var(--g));
+}
+
+.gvc-card.up.is-revealing .gvc-ring {
+  animation: gvc-ring 1.1s .62s ease-out both;
+}
+
+@keyframes gvc-ring {
+  0% { opacity: .95; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.35); }
+}
+
+/* ---- bottom info plate ---- */
+.gvc-plate {
+  position: absolute;
+  left: 5%;
+  right: 5%;
+  bottom: 3.2%;
+  height: 23%;
+  border-radius: 8px;
+  background: linear-gradient(#0f1330, var(--plate));
+  border: 1px solid var(--c1);
+  padding: 6px 9px 5px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.gvc-plate h3 {
+  margin: 0;
+  font: 800 13.5px / 1.15 Cinzel, Georgia, serif;
+  color: #fff;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.gvc-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font: 500 10.5px "Barlow Condensed", "Bahnschrift", sans-serif;
+  letter-spacing: .06em;
+  color: #aab3da;
+}
+
+.gvc-meta span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gvc-bar {
+  height: 5px;
+  border-radius: 9px;
+  background: #1d2450;
+  overflow: hidden;
+}
+
+.gvc-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 9px;
+  background: linear-gradient(90deg, var(--c2), var(--c1));
+}
+
+.gvc-plate-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.gvc-stars {
+  color: var(--c1);
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-shadow: 0 0 6px rgba(var(--g), .8);
+}
+
+.gvc-stars s {
+  text-decoration: none;
+  opacity: .25;
+}
+
+.gvc-no {
+  font: 500 10px "Barlow Condensed", "Bahnschrift", sans-serif;
+  color: #7e89b8;
+  letter-spacing: .1em;
+}
+
+/* ---- holographic foil ---- */
+.gvc-holo {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  border-radius: 16px;
+  mix-blend-mode: color-dodge;
+  opacity: calc(var(--holo) * .45);
+  transition: opacity .3s;
+  background:
+    radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, .55), transparent 42%),
+    linear-gradient(115deg, transparent 15%, rgba(255, 0, 200, .35) 32%, rgba(0, 255, 255, .35) 48%, rgba(255, 255, 0, .3) 62%, transparent 80%);
+  background-size: 100% 100%, 260% 260%;
+  background-position: 0 0, var(--mx) var(--my);
+}
+
+.gvc-card:hover .gvc-holo {
+  opacity: var(--holo);
+}
+
+/* ---- card action overlays (preserved AnimeVault actions) ---- */
+.gvc-card-inspect,
+.gvc-card-menu,
+.gvc-card-select {
+  position: absolute;
+  z-index: 8;
+  cursor: pointer;
+}
+
+.gvc-card-inspect {
+  right: 8px;
+  bottom: 7px;
+  padding: 3px 8px;
+  border: 1px solid var(--c1);
+  border-radius: 5px;
+  background: rgba(7, 10, 24, .84);
+  color: #f4f6fb;
+  font: 700 10px / 1.1 "Barlow Condensed", "Bahnschrift", sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity .18s, transform .18s, background .18s;
+}
+
+.gvc-card:hover .gvc-card-inspect,
+.gvc-card:focus-within .gvc-card-inspect {
+  opacity: 1;
+  transform: none;
+}
+
+.gvc-card-inspect:hover {
+  background: rgba(20, 28, 58, .96);
+  color: var(--c1);
+}
+
+.gvc-card-menu {
+  right: 12px;
+  bottom: 28.5%;
+  width: 28px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, .3);
+  border-radius: 6px;
+  background: rgba(5, 10, 24, .82);
+  color: #f4f6fb;
+  font-size: 11px;
+  letter-spacing: 1px;
+  opacity: 0;
+  transition: opacity .16s;
+}
+
+.gvc-card:hover .gvc-card-menu,
+.gvc-card:focus-within .gvc-card-menu {
+  opacity: 1;
+}
+
+.gvc-card-select {
+  left: 10px;
+  top: 10px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, .65);
+  border-radius: 50%;
+  background: rgba(4, 12, 25, .86);
+  color: #f3f6fa;
+}
+
+.gvc-card.is-selected .gvc-card-select {
+  border-color: var(--gv-accent, #86baff);
+  background: var(--gv-accent, #86baff);
+  color: #102038;
+}
+
+/* ---- pull controls ---- */
+.gv-pull-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gv-pull-btn {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #7c5cff, #38bdf8);
+  color: #fff;
+  font: 700 10px / 1 "Barlow Condensed", "Bahnschrift", sans-serif;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.gv-reset-btn {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--gv-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--gv-ink);
+  font: 700 10px / 1 "Barlow Condensed", "Bahnschrift", sans-serif;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+/* ---- reduced motion ---- */
+@media (prefers-reduced-motion: reduce) {
+  .gvc-card *,
+  .gvc-card *::before,
+  .gvc-card *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.gv-shell[data-motion="off"] .gvc-card *,
+.gv-shell[data-motion="off"] .gvc-card *::before,
+.gv-shell[data-motion="off"] .gvc-card *::after {
+  animation: none !important;
+  transition: none !important;
+}

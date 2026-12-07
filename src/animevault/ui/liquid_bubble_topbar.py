@@ -767,35 +767,94 @@ def _topbar_qss() -> str:
     p = PALETTE
     return f"""
     QFrame#LiquidBubbleTopBar {{
-        background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
-            stop:0 rgba(82,111,25,218), stop:0.24 rgba(73,82,43,205),
-            stop:0.52 rgba(63,55,48,205), stop:0.76 rgba(103,48,65,218), stop:1 rgba(111,35,62,225));
-        border: 1px solid rgba(226,218,194,145); border-top: 1px solid rgba(255,255,255,205); border-radius: 23px;
+        background: {p['base']};
+        border: 1px solid {p['border']};
+        border-top: 1px solid {p['border_soft']};
+        border-radius: 12px;
     }}
     QWidget#BubbleBrandRow, QWidget#BubbleActionsRow, QWidget#BubbleSearchRow {{ background: transparent; }}
-    QLabel#BubbleBrandMark {{ color: #d8ed9b; font-size: 21px; font-weight: 800; }}
-    QLabel#BubbleBrandTitle {{ color: #f0d4ed; font-size: 19px; font-weight: 800; letter-spacing: 0.2px; }}
-    QFrame#BubbleSegmentGroup {{ background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(255,255,255,62),stop:0.18 rgba(255,255,255,20),stop:1 rgba(30,28,35,110)); border: 1px solid rgba(238,226,208,155); border-top-color: rgba(255,255,255,210); border-radius: 19px; }}
-    QPushButton#BubbleCategoryTab {{ color: rgba(255,245,229,210); background: transparent; border: 1px solid transparent; border-radius: 14px; padding: 7px 17px; min-width: 65px; min-height: 27px; font-size: 10pt; font-weight: 650; }}
-    QPushButton#BubbleCategoryTab:hover {{ color: white; background: rgba(255,255,255,38); border: 1px solid rgba(255,255,255,85); }}
-    QPushButton#BubbleCategoryTab:checked {{ color: #fffde9; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(235,241,187,135),stop:0.35 rgba(170,184,111,125),stop:1 rgba(72,91,51,175)); border: 1px solid rgba(241,245,200,205); }}
+    QLabel#BubbleBrandMark {{ color: {p['violet']}; font-size: 21px; font-weight: 800; }}
+    QLabel#BubbleBrandTitle {{ color: {p['text']}; font-size: 19px; font-weight: 800; letter-spacing: 0.2px; }}
+    QFrame#BubbleSegmentGroup {{
+        background: {p['surface']};
+        border: 1px solid {p['border']};
+        border-radius: 10px;
+    }}
+    QPushButton#BubbleCategoryTab {{
+        color: {p['muted']};
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        padding: 7px 16px;
+        min-width: 65px;
+        min-height: 27px;
+        font-size: 10pt;
+        font-weight: 650;
+    }}
+    QPushButton#BubbleCategoryTab:hover {{
+        color: {p['text']};
+        background: {p['surface_hover']};
+        border: 1px solid {p['border_soft']};
+    }}
+    QPushButton#BubbleCategoryTab:checked {{
+        color: {p['mint_text']};
+        background: {p['mint']};
+        border: 1px solid {p['mint_hi']};
+        border-radius: 8px;
+    }}
     QScrollArea#BubbleSummaryScroll, QScrollArea#BubbleActionsScroll, QScrollArea#BubbleSearchScroll {{ background: transparent; border: none; }}
     QWidget#BubbleActionsRow, QWidget#BubbleSearchRow {{ background: transparent; }}
     QWidget#BubbleSummaryContent, QWidget#BubbleSummaryRow {{ background: transparent; }}
-    QFrame#BubbleSummaryPill {{ background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(255,255,255,47),stop:0.18 rgba(255,255,255,12),stop:0.55 rgba(44,42,43,140),stop:1 rgba(24,26,33,175)); border: 1px solid rgba(224,213,192,120); border-top-color: rgba(255,255,255,180); border-radius: 15px; }}
-    QLabel#BubbleSummaryValue {{ color: #e4efa8; background: transparent; border: 0; padding: 0; font-size: 10pt; font-weight: 800; }}
-    QLabel#BubbleSummaryCaption {{ color: rgba(255,244,229,225); background: transparent; border: 0; padding: 0; font-size: 9pt; }}
-    QLineEdit#BubbleSearch, QComboBox#BubbleCombo {{ color: {p['text']}; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(255,255,255,48),stop:0.16 rgba(255,255,255,12),stop:1 rgba(31,30,38,165)); border: 1px solid rgba(224,212,196,125); border-top-color: rgba(255,255,255,180); border-radius: 15px; padding: 8px 14px; min-height: 26px; font-size: 10pt; selection-background-color: #78864c; selection-color: white; }}
-    QLineEdit#BubbleSearch:focus, QComboBox#BubbleCombo:focus {{ border: 2px solid rgba(232,208,222,225); padding: 7px 13px; }}
-    QLineEdit#BubbleSearch::placeholder {{ color: rgba(255,239,224,155); }}
+    QFrame#BubbleSummaryPill {{
+        background: {p['surface_hi']};
+        border: 1px solid {p['border']};
+        border-radius: 8px;
+    }}
+    QLabel#BubbleSummaryValue {{ color: {p['text']}; background: transparent; border: 0; padding: 0; font-size: 10pt; font-weight: 800; }}
+    QLabel#BubbleSummaryCaption {{ color: {p['muted']}; background: transparent; border: 0; padding: 0; font-size: 9pt; }}
+    QLineEdit#BubbleSearch, QComboBox#BubbleCombo {{
+        color: {p['text']};
+        background: {p['surface_hi']};
+        border: 1px solid {p['border']};
+        border-radius: 8px;
+        padding: 8px 14px;
+        min-height: 26px;
+        font-size: 10pt;
+        selection-background-color: {p['mint']};
+        selection-color: {p['mint_text']};
+    }}
+    QLineEdit#BubbleSearch:focus, QComboBox#BubbleCombo:focus {{
+        border: 1px solid {p['mint_hi']};
+        background: {p['surface_hi']};
+    }}
+    QLineEdit#BubbleSearch::placeholder {{ color: {p['muted']}; }}
     QComboBox#BubbleCombo::drop-down {{ border: 0; width: 26px; }}
-    QComboBox#BubbleCombo QAbstractItemView {{ color: {p['text']}; background: rgba(48,43,48,248); border: 1px solid rgba(231,215,197,180); selection-background-color: rgba(144,151,91,220); selection-color: white; outline: none; padding: 5px; }}
-    QMenu#BubbleMenu {{ color: {p['text']}; background: rgba(49,43,45,246); border: 1px solid rgba(231,215,197,190); border-top-color: rgba(255,255,255,205); border-radius: 15px; padding: 7px; font-size: 10pt; }}
-    QMenu#BubbleMenu::item {{ padding: 9px 22px; border-radius: 10px; min-width: 205px; }}
-    QMenu#BubbleMenu::item:selected {{ color: white; background: rgba(147,157,91,125); border: 1px solid rgba(224,231,170,145); }}
-    QMenu#BubbleMenu::separator {{ height: 1px; background: rgba(230,216,196,75); margin: 5px 8px; }}
+    QComboBox#BubbleCombo QAbstractItemView {{
+        color: {p['text']};
+        background: {p['surface']};
+        border: 1px solid {p['border']};
+        selection-background-color: {p['surface_hover']};
+        selection-color: {p['text']};
+        outline: none;
+        padding: 5px;
+    }}
+    QMenu#BubbleMenu {{
+        color: {p['text']};
+        background: {p['surface']};
+        border: 1px solid {p['border']};
+        border-radius: 10px;
+        padding: 7px;
+        font-size: 10pt;
+    }}
+    QMenu#BubbleMenu::item {{ padding: 9px 22px; border-radius: 8px; min-width: 205px; }}
+    QMenu#BubbleMenu::item:selected {{
+        color: {p['mint_text']};
+        background: {p['mint']};
+        border: 1px solid {p['mint_hi']};
+    }}
+    QMenu#BubbleMenu::separator {{ height: 1px; background: {p['border']}; margin: 5px 8px; }}
     QScrollBar:horizontal {{ height: 5px; background: transparent; margin: 0 2px; }}
-    QScrollBar::handle:horizontal {{ background: rgba(239,226,205,145); border-radius: 2px; min-width: 25px; }}
+    QScrollBar::handle:horizontal {{ background: {p['border_soft']}; border-radius: 2px; min-width: 25px; }}
     QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
     """
 

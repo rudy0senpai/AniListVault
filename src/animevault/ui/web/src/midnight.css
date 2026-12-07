@@ -1,0 +1,285 @@
+/* AnimeVault Midnight — shared React design layer.
+ *
+ * This file is imported after liquid-glass.css and index.css so the flat
+ * Midnight structure wins. It intentionally leaves the Gacha Vault
+ * (.gv-*) and the Gacha settings experience (.sv--gacha) untouched.
+ *
+ * The Python side mirrors these values in src/animevault/ui/midnight_qss.py.
+ * tests/test_midnight_tokens.py checks the two stay aligned.
+ */
+
+:root {
+  /* structural Midnight tokens */
+  --av-midnight-bg: #0b1020;
+  --av-midnight-bg-alt: #0e1420;
+  --av-midnight-surface: #131a2e;
+  --av-midnight-surface-alt: #182238;
+  --av-midnight-border: #2b3446;
+  --av-midnight-border-strong: #3d4a61;
+  --av-midnight-text: #e8eef9;
+  --av-midnight-muted: #9fb0c8;
+  --av-midnight-accent: #7ee8d0;
+  --av-midnight-accent-dim: #5fb6aa;
+  --av-midnight-secondary: #b79cf5;
+  --av-midnight-danger: #ff9ca8;
+  --av-midnight-success: #a7e7b6;
+  --av-midnight-warning: #f6db95;
+
+  --av-radius-sm: 6px;
+  --av-radius-md: 8px;
+  --av-radius-lg: 12px;
+  --av-space-1: 4px;
+  --av-space-2: 8px;
+  --av-space-3: 12px;
+  --av-space-4: 16px;
+  --av-space-5: 24px;
+  --av-space-6: 32px;
+}
+
+/* ───────── Library (classic) ───────── */
+.av-app {
+  background: var(--av-bg, var(--av-midnight-bg)) !important;
+  background-image: none !important;
+}
+
+.av-app .select-button {
+  border-radius: var(--av-radius-md) !important;
+  background: #1d2739 !important;
+  border: 1px solid #33415a !important;
+  box-shadow: none !important;
+}
+
+.av-app .select-button.active {
+  background: rgba(126, 232, 208, 0.16) !important;
+  border-color: var(--av-accent, var(--av-midnight-accent)) !important;
+}
+
+.av-app .selection-toolbar {
+  background: var(--av-bg, var(--av-midnight-bg)) !important;
+  border-top: 1px solid var(--av-border, var(--av-midnight-border)) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.av-app .av-card {
+  border-radius: var(--av-radius-lg) !important;
+  background: var(--av-surface, var(--av-midnight-surface)) !important;
+  background-color: var(--av-surface, var(--av-midnight-surface)) !important;
+  border: 1px solid var(--av-border, var(--av-midnight-border)) !important;
+  box-shadow: none !important;
+}
+
+.av-app .av-card[class*="av-rarity--"] {
+  border: 1px solid rgba(var(--rarity-rgb), 0.35) !important;
+  box-shadow: none !important;
+}
+
+/* Rarity frame/holo overlays are functional card feedback; preserve them.
+   Only the card surface itself is flattened above. */
+
+.av-app .av-poster-wrap {
+  border-radius: var(--av-radius-md) !important;
+  box-shadow: 0 0 0 1px rgba(var(--rarity-rgb, 255, 255, 255), 0.28) !important;
+}
+
+/* Library glass panels that are not cards: keep the flat Midnight surface
+   without flattening the card rarity frame/holo overlays above. */
+.av-app .glass:not(.av-card) {
+  background: var(--av-surface, var(--av-midnight-surface)) !important;
+  background-image: none !important;
+  border: 1px solid var(--av-border, var(--av-midnight-border)) !important;
+  border-radius: var(--av-radius-lg) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.av-app .glass:not(.av-card)::before,
+.av-app .glass:not(.av-card)::after {
+  display: none !important;
+}
+
+/* ───────── Dashboard (classic) ───────── */
+.dv-page:not(.rc-page--gacha) {
+  background: var(--av-bg, var(--av-midnight-bg)) !important;
+  background-image: none !important;
+  color: var(--av-text, var(--av-midnight-text)) !important;
+}
+
+.dv-page:not(.rc-page--gacha) .glass,
+.dv-page:not(.rc-page--gacha) [class*="glass"] {
+  background: var(--av-surface, var(--av-midnight-surface)) !important;
+  background-image: none !important;
+  border: 1px solid var(--av-border, var(--av-midnight-border)) !important;
+  border-radius: var(--av-radius-lg) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.dv-page:not(.rc-page--gacha) .glass::before,
+.dv-page:not(.rc-page--gacha) .glass::after {
+  display: none !important;
+}
+
+.dv-page:not(.rc-page--gacha) .dv-panel {
+  padding: 20px 22px 22px !important;
+}
+
+.dv-page:not(.rc-page--gacha) .dv-kpi {
+  border-radius: var(--av-radius-lg) !important;
+  padding: 14px 18px 16px !important;
+}
+
+.dv-page:not(.rc-page--gacha) .dv-kpi b {
+  color: var(--av-text, var(--av-midnight-text)) !important;
+  background: none !important;
+  -webkit-background-clip: border-box !important;
+  background-clip: border-box !important;
+  text-shadow: none !important;
+}
+
+.dv-page:not(.rc-page--gacha) .dv-btn {
+  border-radius: var(--av-radius-md) !important;
+  background: #1d2739 !important;
+  border: 1px solid #33415a !important;
+  box-shadow: none !important;
+}
+
+.dv-page:not(.rc-page--gacha) .dv-btn:hover {
+  background: #26324a !important;
+  transform: none !important;
+  filter: none !important;
+}
+
+.dv-page:not(.rc-page--gacha) .dv-btn:active {
+  background: #2c3b57 !important;
+}
+
+.dv-page:not(.rc-page--gacha) .dv-btn--go {
+  color: #062a2c !important;
+  background: var(--av-accent, var(--av-midnight-accent)) !important;
+  border-color: var(--av-midnight-accent) !important;
+}
+
+.dv-page:not(.rc-page--gacha) .dv-select select {
+  border-radius: var(--av-radius-md) !important;
+  background-color: #0e1420 !important;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8'><path d='M1 1l5 5 5-5' fill='none' stroke='%239fb0c8' stroke-width='1.6' stroke-linecap='round'/></svg>") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 14px center !important;
+  background-size: 12px 8px !important;
+  border: 1px solid #303b4c !important;
+  box-shadow: none !important;
+}
+
+.dv-page:not(.rc-page--gacha) .dv-tube,
+.dv-page:not(.rc-page--gacha) .dv-funnel i {
+  border-radius: var(--av-radius-sm) !important;
+  box-shadow: none !important;
+}
+
+.dv-page:not(.rc-page--gacha) .dv-tube > i,
+.dv-page:not(.rc-page--gacha) .dv-funnel i {
+  background: var(--c) !important;
+}
+
+.dv-page:not(.rc-page--gacha) .dv-donut svg {
+  filter: none !important;
+}
+
+.dv-page:not(.rc-page--gacha) .dv-legend i {
+  box-shadow: none !important;
+}
+
+/* ───────── Settings (classic experience) ───────── */
+.sv:not(.sv--gacha) {
+  background: rgb(var(--bgc)) !important;
+  background-image: none !important;
+  border: 1px solid rgba(var(--txt), 0.16) !important;
+  border-radius: var(--av-radius-lg) !important;
+  box-shadow: none !important;
+}
+
+.sv:not(.sv--gacha) .sv-orb {
+  display: none !important;
+}
+
+.sv:not(.sv--gacha) .sv-glass {
+  background: rgb(var(--surf)) !important;
+  background-image: none !important;
+  border: 1px solid rgba(var(--txt), 0.14) !important;
+  border-top-color: rgba(var(--txt), 0.14) !important;
+  border-radius: var(--av-radius-md) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.sv:not(.sv--gacha) .sv-head,
+.sv:not(.sv--gacha) .sv-side,
+.sv:not(.sv--gacha) .sv-main {
+  border-radius: var(--av-radius-md) !important;
+}
+
+.sv:not(.sv--gacha) .sv-navbubble {
+  display: none !important;
+}
+
+.sv:not(.sv--gacha) .sv-navitem {
+  border-radius: var(--av-radius-md) !important;
+}
+
+.sv:not(.sv--gacha) .sv-navitem[aria-selected="true"] {
+  background: rgba(var(--acc), 0.14) !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+.sv:not(.sv--gacha) .sv-exp-card {
+  border-radius: 10px !important;
+}
+
+.sv:not(.sv--gacha) .sv-exp-card:hover {
+  transform: none !important;
+}
+
+.sv:not(.sv--gacha) .sv-theme-face {
+  border-radius: 14px !important;
+}
+
+.sv:not(.sv--gacha) .sv-row {
+  border-radius: 10px !important;
+}
+
+.sv:not(.sv--gacha) .sv-chip {
+  border-radius: var(--av-radius-md) !important;
+}
+
+.sv:not(.sv--gacha) .sv-chip[aria-pressed="true"],
+.sv:not(.sv--gacha) .sv-chip[aria-checked="true"] {
+  background: rgba(var(--acc), 0.16) !important;
+  border-color: rgba(var(--acc), 0.8) !important;
+}
+
+.sv:not(.sv--gacha) .sv-search input {
+  border-radius: var(--av-radius-md) !important;
+  box-shadow: none !important;
+}
+
+.sv:not(.sv--gacha) .sv-pad {
+  border-radius: var(--av-radius-md) !important;
+}
+
+.sv:not(.sv--gacha) .lg-btn {
+  background: #1d2739 !important;
+  border: 1px solid #33415a !important;
+  border-radius: var(--av-radius-md) !important;
+  box-shadow: none !important;
+}
+
+.sv:not(.sv--gacha) .lg-btn::before {
+  display: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}

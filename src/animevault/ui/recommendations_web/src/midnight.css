@@ -1,0 +1,156 @@
+/* AnimeVault Midnight — Recommendations window.
+ *
+ * Mirrors src/animevault/ui/web/src/midnight.css and
+ * src/animevault/ui/midnight_qss.py.  The Gacha recommendations page
+ * (.rc-page--gacha) is intentionally left untouched.
+ */
+
+:root {
+  --av-midnight-bg: #0b1020;
+  --av-midnight-bg-alt: #0e1420;
+  --av-midnight-surface: #131a2e;
+  --av-midnight-surface-alt: #182238;
+  --av-midnight-border: #2b3446;
+  --av-midnight-border-strong: #3d4a61;
+  --av-midnight-text: #e8eef9;
+  --av-midnight-muted: #9fb0c8;
+  --av-midnight-accent: #7ee8d0;
+  --av-midnight-secondary: #b79cf5;
+  --av-radius-sm: 6px;
+  --av-radius-md: 8px;
+  --av-radius-lg: 12px;
+}
+
+.rc-page:not(.rc-page--gacha) {
+  background: var(--av-bg, var(--rc-page-bg, #0b1020)) !important;
+  background-image: none !important;
+  color: var(--av-text, #f1f5ff) !important;
+}
+
+.rc-page:not(.rc-page--gacha) .glass,
+.rc-page:not(.rc-page--gacha) [class*="glass"] {
+  background: var(--av-surface, var(--rc-card-bg, #131a2e)) !important;
+  background-image: none !important;
+  border: 1px solid var(--av-border, #2b3446) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.rc-page:not(.rc-page--gacha) .glass::before,
+.rc-page:not(.rc-page--gacha) .glass::after {
+  display: none !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-card {
+  border-radius: 12px !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-btn {
+  border-radius: 8px !important;
+  background: #1d2739 !important;
+  border: 1px solid #33415a !important;
+  box-shadow: none !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-btn:hover:not(:disabled) {
+  background: #26324a !important;
+  transform: none !important;
+  filter: none !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-btn:active:not(:disabled) {
+  background: #2c3b57 !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-btn--go {
+  color: #062a2c !important;
+  background: var(--av-accent, #7ee8d0) !important;
+  border-color: #7ee8d0 !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-select select {
+  border-radius: 8px !important;
+  background: #0e1420 !important;
+  border: 1px solid #303b4c !important;
+  box-shadow: none !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-seg {
+  border-radius: 8px !important;
+  background: #131a2e !important;
+  box-shadow: none !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-seg::before {
+  border-radius: 8px !important;
+  background: var(--av-accent, #7ee8d0) !important;
+  box-shadow: none !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-seg button {
+  border-radius: 8px !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-select select {
+  border-radius: 8px !important;
+  background-color: #0e1420 !important;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8'><path d='M1 1l5 5 5-5' fill='none' stroke='%239fb0c8' stroke-width='1.6' stroke-linecap='round'/></svg>") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 14px center !important;
+  background-size: 12px 8px !important;
+  border: 1px solid #303b4c !important;
+  box-shadow: none !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-chip {
+  background: #1d2739 !important;
+  border: 1px solid #33415a !important;
+  box-shadow: none !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-chip.on {
+  background: var(--av-accent, #7ee8d0) !important;
+  border-color: #7ee8d0 !important;
+  color: #062a2c !important;
+  box-shadow: none !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-chip.neg {
+  background: rgba(255, 120, 130, 0.16) !important;
+  border: 1px solid rgba(255, 140, 150, 0.6) !important;
+  color: #ffd9dd !important;
+  box-shadow: none !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-range input {
+  border-radius: 6px !important;
+  background: #0e1420 !important;
+  border: 1px solid #303b4c !important;
+  box-shadow: none !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-range input::-webkit-slider-thumb {
+  width: 18px !important;
+  height: 18px !important;
+  border-radius: 50% !important;
+  background: var(--av-accent, #7ee8d0) !important;
+  border: 1px solid #b6fff2 !important;
+  box-shadow: none !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-bar {
+  border-radius: 6px !important;
+  background-color: var(--av-surface, #131a2e) !important;
+  border: 1px solid var(--av-border, #2b3446) !important;
+  overflow: hidden;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-state {
+  border-radius: 12px !important;
+}
+
+.rc-page:not(.rc-page--gacha) .rc-busy::after {
+  background: var(--av-accent, #7ee8d0) !important;
+}

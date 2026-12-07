@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import "./liquid-glass.css"; // shared glass tokens + .glass surface (from the card UI)
 import "./dashboard.css";
+import "./midnight.css";
 
 
 const PAL = ["#c4b5fd", "#7fe3cf", "#ffe1a0", "#f5b6d8", "#a9d6ff", "#9be3b0", "#ff8f9f", "#a58bf0"];

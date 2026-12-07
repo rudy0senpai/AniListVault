@@ -138,6 +138,7 @@ class BubbleNavButton(QPushButton):
         self._shadow.setBlurRadius(14)
         self._shadow.setOffset(0, 3)
         self._shadow.setColor(QColor(0, 0, 0, 95))
+        self._shadow.setEnabled(False)
         self.setGraphicsEffect(self._shadow)
 
         self.toggled.connect(self._on_toggled)
@@ -243,96 +244,38 @@ class BubbleNavButton(QPushButton):
 
         lift = self._hover * 1.6 - self._press * 1.6
         shrink = self._press * 0.8
-        rect = QRectF(self.rect()).adjusted(2 + shrink, 3 - lift, -2 - shrink, -3 - lift)
-        radius = rect.height() / 2.0
+        rect = QRectF(self.rect()).adjusted(2 + shrink, 2 - lift, -2 - shrink, -2 - lift)
+        radius = min(9.0, rect.height() / 2.0)
 
-        a = self._active
-        h = self._hover
+        accent = QColor(self._colors.get("accent", "#7ee8d0"))
+        accent.setAlpha(190 if self._active > 0.02 else 150)
+        fill = QColor(20, 30, 50, 230)
+        if self._active > 0.02:
+            fill = QColor(24, 56, 62, 235)
+        elif self._hover > 0.05:
+            fill = QColor(31, 43, 70, 238)
 
-        # Ambient outer halo for active/hovered bubble
-        if a > 0.02 or h > 0.05:
-            halo_alpha = int(55 * a + 24 * h * (1.0 - a))
-            halo = QRadialGradient(rect.center(), rect.width() * 0.72)
-            halo.setColorAt(0.0, QColor(112, 225, 209, halo_alpha))
-            halo.setColorAt(0.55, QColor(167, 139, 250, int(halo_alpha * 0.55)))
-            halo.setColorAt(1.0, QColor(0, 0, 0, 0))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(halo)
-            painter.drawRoundedRect(rect.adjusted(-2, -2, 2, 2), radius + 2, radius + 2)
-
-        # Convex bubble body gradient (inactive dark translucent -> active illuminated cyan/violet glass)
-        top_c = _lerp_color(QColor(255, 255, 255, 34 + int(22 * h)), QColor(150, 245, 232, 135), a)
-        mid_c = _lerp_color(QColor(30, 40, 72, 145 + int(35 * h)), QColor(68, 128, 152, 185), a)
-        bot_c = _lerp_color(QColor(15, 21, 40, 185), QColor(56, 52, 118, 210), a)
-
-        body_grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        body_grad.setColorAt(0.0, top_c)
-        body_grad.setColorAt(0.24, _lerp_color(QColor(255, 255, 255, 18 + int(18 * h)), QColor(167, 139, 250, 85), a))
-        body_grad.setColorAt(0.58, mid_c)
-        body_grad.setColorAt(1.0, bot_c)
-
-        # Iridescent edge rim
-        edge_grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        edge_grad.setColorAt(0.0, _lerp_color(QColor(255, 255, 255, 75 + int(55 * h)), QColor(175, 250, 240, 225), a))
-        edge_grad.setColorAt(0.5, _lerp_color(QColor(167, 139, 250, 45 + int(45 * h)), QColor(199, 182, 255, 185), a))
-        edge_grad.setColorAt(1.0, _lerp_color(QColor(112, 225, 209, 55 + int(45 * h)), QColor(255, 165, 215, 175), a))
-
-        painter.setPen(QPen(QBrush_from(edge_grad), 1.1 + 0.4 * a + 0.25 * h))
-        painter.setBrush(body_grad)
+        painter.setPen(QPen(accent, 1.0))
+        painter.setBrush(fill)
         painter.drawRoundedRect(rect, radius, radius)
 
-        # Top dome specular highlight
-        shine = QRadialGradient(
-            rect.left() + rect.width() * 0.28,
-            rect.top() + rect.height() * 0.14,
-            rect.width() * 0.65,
-        )
-        shine.setColorAt(0.0, QColor(255, 255, 255, 65 + int(65 * a) + int(40 * h)))
-        shine.setColorAt(0.45, QColor(255, 255, 255, 14 + int(22 * a)))
-        shine.setColorAt(1.0, QColor(255, 255, 255, 0))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(shine)
-        painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), max(1.0, radius - 1), max(1.0, radius - 1))
-
-        # Cursor-following specular highlight
-        if self._mouse_pos is not None and self.underMouse():
-            spot = QRadialGradient(self._mouse_pos, max(28.0, rect.width() * 0.52))
-            spot.setColorAt(0.0, QColor(255, 255, 255, 72))
-            spot.setColorAt(0.55, QColor(112, 225, 209, 24))
-            spot.setColorAt(1.0, QColor(255, 255, 255, 0))
-            painter.setBrush(spot)
-            painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), max(1.0, radius - 1), max(1.0, radius - 1))
-
-        # Focus ring
         if self.hasFocus():
-            painter.setPen(QPen(QColor(112, 225, 209, 210), 1.5))
+            painter.setPen(QPen(QColor(112, 225, 209, 220), 1.6))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(rect.adjusted(-1, -1, 1, 1), radius + 1, radius + 1)
 
-        # Draw the navbar label directly because this widget overrides paintEvent().
         palette = self._colors
-
         normal_text = QColor(palette.get("text", "#F4F6FB"))
         if normal_text.lightness() < 145:
             normal_text = QColor("#EAF0FC")
-
         active_text = QColor(palette.get("nav_active_text", "#FFFFFF"))
         if active_text.lightness() < 145:
             active_text = QColor("#FFFFFF")
-
-        text_color = _lerp_color(
-            normal_text,
-            active_text,
-            max(a, h * 0.75),
-        )
+        text_color = _lerp_color(normal_text, active_text, max(self._active, self._hover * 0.75))
 
         painter.setPen(text_color)
         painter.setFont(self.font())
-        painter.drawText(
-            rect,
-            Qt.AlignmentFlag.AlignCenter,
-            self.text(),
-        )
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.text())
 
     def set_theme(
         self,
@@ -377,6 +320,7 @@ class BubbleSettingsButton(QPushButton):
         self._shadow.setBlurRadius(14)
         self._shadow.setOffset(0, 3)
         self._shadow.setColor(QColor(0, 0, 0, 100))
+        self._shadow.setEnabled(False)
         self.setGraphicsEffect(self._shadow)
 
     def getHoverProgress(self) -> float:
@@ -437,44 +381,20 @@ class BubbleSettingsButton(QPushButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        lift = self._hover * 1.4 - self._press * 1.4
-        shrink = self._press * 0.8
-        rect = QRectF(self.rect()).adjusted(2 + shrink, 2 - lift, -2 - shrink, -2 - lift)
-        radius = rect.width() / 2.0
-
-        grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        grad.setColorAt(0.0, QColor(255, 255, 255, 48 + int(42 * self._hover)))
-        grad.setColorAt(0.45, QColor(36, 46, 84, 175))
-        grad.setColorAt(1.0, QColor(16, 22, 42, 210))
-
-        edge = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        edge.setColorAt(0.0, _lerp_color(QColor(255, 255, 255, 110), QColor(112, 225, 209, 220), self._hover))
-        edge.setColorAt(1.0, _lerp_color(QColor(167, 139, 250, 85), QColor(255, 158, 175, 195), self._hover))
-
-        painter.setPen(QPen(QBrush_from(edge), 1.15 + 0.35 * self._hover))
-        painter.setBrush(grad)
-        painter.drawEllipse(rect)
-
-        shine = QRadialGradient(rect.left() + rect.width() * 0.3, rect.top() + rect.height() * 0.22, rect.width() * 0.55)
-        shine.setColorAt(0.0, QColor(255, 255, 255, 95 + int(55 * self._hover)))
-        shine.setColorAt(1.0, QColor(255, 255, 255, 0))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(shine)
-        painter.drawEllipse(rect.adjusted(1, 1, -1, -1))
-
-        if self._mouse_pos is not None and self.underMouse():
-            spot = QRadialGradient(self._mouse_pos, radius * 1.1)
-            spot.setColorAt(0.0, QColor(255, 255, 255, 80))
-            spot.setColorAt(1.0, QColor(255, 255, 255, 0))
-            painter.setBrush(spot)
-            painter.drawEllipse(rect.adjusted(1, 1, -1, -1))
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        radius = min(10.0, rect.width() / 2.0)
+        fill = QColor(24, 33, 52, 235)
+        if self._hover > 0.05:
+            fill = QColor(36, 48, 76, 240)
+        painter.setPen(QPen(QColor(126, 232, 208, 190) if self._hover > 0.5 else QColor(80, 96, 124, 200), 1.1))
+        painter.setBrush(fill)
+        painter.drawRoundedRect(rect, radius, radius)
 
         if self.hasFocus():
             painter.setPen(QPen(QColor(112, 225, 209, 210), 1.5))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawEllipse(rect.adjusted(-1, -1, 1, 1))
+            painter.drawRoundedRect(rect.adjusted(-1, -1, 1, 1), radius + 1, radius + 1)
 
-        # Vector gear icon rotated smoothly on hover
         painter.save()
         painter.translate(rect.center())
         painter.rotate(self._hover * 28.0)

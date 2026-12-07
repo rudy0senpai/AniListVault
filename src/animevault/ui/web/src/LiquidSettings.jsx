@@ -3,6 +3,7 @@ import React, {
 } from "react";
 import { BubbleButton } from "./LiquidGlass"; // from the previous file (also injects the shared glass CSS)
 import { isRtlLocale, useLocalization } from "./localization";
+import "./midnight.css";
 
 /* ------------------------------------------------------------------ *
  *  AnimeVault Settings Panel (Liquid Glass)
@@ -132,7 +133,7 @@ const SCHEMA = {
 
 const APPEARANCE_INDEX = [
   ["Application experience", "Classic Library Gacha Vault interface independent from colour palette"],
-  ["Theme", "popular themes presets preview"], ["Accent colour", "swatches purple blue pink custom"],
+  ["Colour Palette", "popular colour palettes themes presets preview"], ["Accent colour", "swatches purple blue pink custom"],
   ["Colour studio", "colour picker maker selector hex rgb palette harmony eyedropper"],
   ["Glass intensity", "blur transparency"], ["Animations", "motion"], ["Reduce effects", "performance blur flat"],
   ["Holographic card effects", "tier foil collectible card pointer"], ["Tier reveal", "rarity reveal animation"],
@@ -649,9 +650,9 @@ function ColourStudio({ colors, role, setRole, onChange, onGenerate, onSave, t }
           </div>
         </div>
         <div className="sv-actions">
-          <BubbleButton onClick={onGenerate}>{t("Build theme from accent")}</BubbleButton>
-          <input className="sv-input" placeholder={t("Theme name")} aria-label={t("Theme name")} value={name} onChange={(e) => setName(e.target.value)} />
-          <BubbleButton variant="accent" onClick={() => { onSave(name.trim() || "My theme"); setName(""); }}>{t("Save theme")}</BubbleButton>
+          <BubbleButton onClick={onGenerate}>{t("Build palette from accent")}</BubbleButton>
+          <input className="sv-input" placeholder={t("Palette name")} aria-label={t("Palette name")} value={name} onChange={(e) => setName(e.target.value)} />
+          <BubbleButton variant="accent" onClick={() => { onSave(name.trim() || "My palette"); setName(""); }}>{t("Save palette")}</BubbleButton>
         </div>
       </div>
     </div>
@@ -870,9 +871,9 @@ export default function Settings({ bridge, onApply, onClose, onAction, version =
                 </div>
 
 
-                <h3 className="sv-h3">{t("Theme")}</h3>
+                <h3 className="sv-h3">{t("Colour Palette")}</h3>
                 <p className="sv-hint">
-                  {t("Popular themes")}{d.themeId === "custom" ? t(" · you are using an unsaved custom theme") : ""}
+                  {t("Popular palettes")}{d.themeId === "custom" ? t(" · you are using an unsaved custom palette") : ""}
                 </p>
                 <div className="sv-themegrid">
                   {themeList.map((theme) => (

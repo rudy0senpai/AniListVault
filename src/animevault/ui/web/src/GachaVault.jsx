@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Dashboard from "./Dashboard.jsx";
+import { GachaCard } from "./GachaCard.jsx";
 import { GACHA_CATEGORIES, filterAndSortItems } from "./gachaVaultLogic.mjs";
-import { rarityClass, rarityEffectClass, rarityEmblem, rarityStyle } from "./rarityPresentation.js";
 import "./gacha-vault.css";
 
 const SAVED_VIEWS_KEY = "animevault.gachaVault.savedViews.v1";
@@ -43,6 +43,16 @@ export default function GachaVault({
   const [savedViews, setSavedViews] = useState(readSavedViews);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selected, setSelected] = useState(() => new Set());
+  const [faceDownIds, setFaceDownIds] = useState(() => new Set());
+  const [revealingIds, setRevealingIds] = useState(() => new Set());
+  const pullTimersRef = useRef([]);
+
+  const clearPullTimers = useCallback(() => {
+    pullTimersRef.current.forEach((timerId) => clearTimeout(timerId));
+    pullTimersRef.current = [];
+  }, []);
+
+  useEffect(() => clearPullTimers, [clearPullTimers]);
 
   useEffect(() => {
     if (!bridge) return undefined;
@@ -134,6 +144,71 @@ export default function GachaVault({
     if (view.category && view.category !== category) setCategoryView(view.category);
     bridge?.searchLibrary?.(view.query || "", Boolean(view.naturalSearch));
   };
+  const toggleFlip = useCallback((id) => {
+    if (!id) return;
+    setFaceDownIds((before) => {
+      const after = new Set(before);
+      const flippingUp = after.has(id);
+      if (flippingUp) {
+        after.delete(id);
+        setRevealingIds((rev) => new Set(rev).add(id));
+      } else {
+        after.add(id);
+        setRevealingIds((rev) => {
+          if (!rev.has(id)) return rev;
+          const next = new Set(rev);
+          next.delete(id);
+          return next;
+        });
+      }
+      return after;
+    });
+  }, []);
+
+  const resetCards = useCallback(() => {
+    clearPullTimers();
+    const ids = visibleItems.map(idOf).filter(Boolean);
+    setRevealingIds(new Set());
+    setFaceDownIds(new Set(ids));
+  }, [clearPullTimers, visibleItems]);
+
+  const pullAll = useCallback(() => {
+    clearPullTimers();
+    const ids = visibleItems.map(idOf).filter(Boolean);
+    if (!ids.length) return;
+    setRevealingIds(new Set());
+    setFaceDownIds(new Set(ids));
+    const staggerLimit = Math.min(ids.length, 16);
+    const stepMs = ids.length <= 6 ? 650 : 140;
+    const startTimer = setTimeout(() => {
+      for (let i = 0; i < staggerLimit; i += 1) {
+        const id = ids[i];
+        const tId = setTimeout(() => {
+          setFaceDownIds((before) => {
+            if (!before.has(id)) return before;
+            const next = new Set(before);
+            next.delete(id);
+            return next;
+          });
+          setRevealingIds((rev) => new Set(rev).add(id));
+        }, 420 + i * stepMs);
+        pullTimersRef.current.push(tId);
+      }
+      if (ids.length > staggerLimit) {
+        const restIds = ids.slice(staggerLimit);
+        const restTimer = setTimeout(() => {
+          setFaceDownIds((before) => {
+            const next = new Set(before);
+            restIds.forEach((id) => next.delete(id));
+            return next;
+          });
+        }, 420 + staggerLimit * stepMs + 160);
+        pullTimersRef.current.push(restTimer);
+      }
+    }, 80);
+    pullTimersRef.current.push(startTimer);
+  }, [clearPullTimers, visibleItems]);
+
   const navigate = (target) => {
     if (target === "dashboard") {
       setSection("library");
@@ -228,6 +303,10 @@ export default function GachaVault({
             <div><span className="gv-eyebrow">{t(section === "discover" ? "LOCAL DISCOVERY" : "YOUR INVENTORY")}</span>
               <h2>{t(GACHA_CATEGORIES.find((entry) => entry.id === category)?.label || "Anime")} <b>{visibleItems.length}</b></h2></div>
             <div className="gv-selection-actions">
+              {visibleItems.length > 0 && <div className="gv-pull-controls">
+                <button type="button" className="gv-pull-btn" onClick={pullAll}>{t("Pull All")}</button>
+                <button type="button" className="gv-reset-btn" onClick={resetCards}>{t("Reset")}</button>
+              </div>}
               <button type="button" aria-pressed={selectionMode} onClick={toggleSelectionMode}>{selectionMode ? t("Exit select") : t("Select items")}</button>
               {selectionMode && <>
                 <button type="button" onClick={selectVisible}>{t("Select visible")}</button>
@@ -240,11 +319,29 @@ export default function GachaVault({
 
           {!ready ? <div className="gv-empty" role="status"><span className="gv-loader" />{t("Loading your collection…")}</div>
             : visibleItems.length === 0 ? <div className="gv-empty"><span className="gv-empty-mark">◇</span><h3>{t("No entries match this view")}</h3><p>{t("Adjust a filter or add media to your library.")}</p><button type="button" onClick={() => bridge?.menuAction?.("add_media")}>{t("Add media")}</button></div>
-              : <div className="gv-card-grid">{visibleItems.map((item) => <VaultCard key={idOf(item) || item.title} item={item}
-                t={t} showProgress={showProgress} selected={selected.has(idOf(item))} selectionMode={selectionMode}
-                reveal={String(tierRevealId) === idOf(item)} cardEffects={cardEffects}
-                onOpen={() => selectionMode ? toggleSelected(item) : onOpen?.(item)}
-                onSelect={() => toggleSelected(item)} onMenu={() => bridge?.showMenu?.(idOf(item))} />)}</div>}
+              : <div className="gv-card-grid gvc-grid">{visibleItems.map((item, idx) => {
+                const key = idOf(item) || `${item.title}-${idx}`;
+                return <GachaCard
+                  key={key}
+                  item={item}
+                  index={idx}
+                  category={category}
+                  cover={coverOf(item)}
+                  completed={completeOf(item)}
+                  flipped={!faceDownIds.has(key)}
+                  revealing={revealingIds.has(key) || String(tierRevealId) === key}
+                  selected={selected.has(key)}
+                  selectionMode={selectionMode}
+                  showProgress={showProgress}
+                  cardEffects={cardEffects}
+                  motionAllowed={motionAllowed}
+                  t={t}
+                  onToggleFlip={() => toggleFlip(key)}
+                  onOpen={() => onOpen?.(item)}
+                  onSelect={() => toggleSelected(item)}
+                  onMenu={() => bridge?.showMenu?.(key)}
+                />;
+              })}</div>}
         </>}
         <footer className="gv-footer"><span>ANIMEVAULT · {t("GACHA VAULT EXPERIENCE")}</span><span>{t("Uses your library data only")}</span></footer>
       </section>
@@ -302,44 +399,4 @@ function SavedViews({ views, onApply, onRemove, t }) {
         <div><button type="button" onClick={() => onApply(view)}>{t("Open collection")}</button><button type="button" onClick={() => onRemove(view.id)} aria-label={`${t("Remove")} ${view.name}`}>×</button></div>
       </article>)}</div>}
   </section>;
-}
-
-function VaultCard({ item, t, showProgress, selected, selectionMode, reveal, cardEffects, onOpen, onSelect, onMenu }) {
-  const cover = coverOf(item);
-  const title = text(item.title) || t("Untitled media");
-  const tier = text(item.tier);
-  const progress = Number(item.progress) || 0;
-  const total = Number(item.total) || 0;
-  const percent = total > 0 ? Math.min(100, Math.max(0, progress / total * 100)) : 0;
-  const genres = itemGenres(item).slice(0, 2);
-  const format = text(item.type);
-  const mediaType = text(item.mediaType) || text(item.media_type);
-  const completed = completeOf(item);
-  return <article className={`gv-card ${rarityClass(tier)} ${rarityEffectClass(tier)}${selected ? " is-selected" : ""}${completed ? " is-complete" : ""}${reveal ? " is-revealing" : ""}`}
-    style={rarityStyle(tier)} onContextMenu={(event) => { event.preventDefault(); onMenu?.(); }}>
-    <button className="gv-card-open" type="button" aria-label={`${t("Inspect")} ${title}`} onClick={onOpen}>
-      <div className="gv-card-art">
-        {cover ? <img src={cover} alt="" loading="lazy" draggable="false" /> : <div className="gv-art-placeholder"><span>AV</span><small>{t("ARTWORK NOT AVAILABLE")}</small></div>}
-        <span className="gv-art-shade" />
-        <span className="gv-media-type">{t(mediaType || format || "Media")}</span>
-        {tier && <span className="gv-tier" title={`${t("My tier")}: ${tier}`}><b>{tier}</b><i>{rarityEmblem(tier)}</i></span>}
-        {completed && <span className="gv-complete-badge" title={t("Completed")}>✓ {t("Completed")}</span>}
-        <span className="gv-inspect">{t("Inspect entry")} <b>↗</b></span>
-        {cardEffects?.holographic && <span className="gv-foil" aria-hidden="true" />}
-      </div>
-      <div className="gv-card-info">
-        <strong className="gv-card-title" title={title}>{title}</strong>
-        <div className="gv-card-meta"><span>{t(text(item.status) || "Untracked")}</span>{format && format !== mediaType && <span>{t(format)}</span>}{genres.map((genre) => <span key={genre}>{t(genre)}</span>)}</div>
-        {showProgress && <div className="gv-progress">
-          <div><span>{t("Progress")}</span><b>{total > 0 ? `${progress} / ${total}` : progress}</b></div>
-          <span className="gv-progress-track" role="progressbar" aria-label={`${t("Progress")}: ${title}`}
-            aria-valuemin={0} aria-valuemax={total || Math.max(100, progress)} aria-valuenow={total > 0 ? Math.min(progress, total) : progress}>
-            <i style={{ width: `${total > 0 ? percent : progress > 0 ? 100 : 0}%` }} />
-          </span>
-        </div>}
-      </div>
-    </button>
-    {selectionMode && <button className="gv-select" type="button" aria-label={`${selected ? t("Deselect") : t("Select")} ${title}`} aria-pressed={selected} onClick={onSelect}>{selected ? "✓" : "＋"}</button>}
-    <button className="gv-card-menu" type="button" aria-label={`${t("Actions for")} ${title}`} onClick={onMenu}>•••</button>
-  </article>;
 }
