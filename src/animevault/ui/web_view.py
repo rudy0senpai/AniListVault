@@ -60,6 +60,19 @@ def dashboard_records(records: Iterable[Any] | None = None) -> list[dict[str, An
                 "poster_present": bool(_value(item, "cover_url") or _value(item, "cover_path")),
                 "description_present": bool(str(_value(item, "synopsis", "") or "").strip()),
                 "release_date": bool(started_at or ended_at),
+                "duration": 0,
+                "season": None,
+                "season_year": None,
+                "airing_status": _value(item, "pub_status", ""),
+                "source_provider": _value(item, "source_provider", ""),
+                "mal_id": _value(item, "mal_id"),
+                "anilist_id": _value(item, "anilist_id"),
+                "kitsu_id": _value(item, "kitsu_id"),
+                "rewatches": _value(item, "rewatches", 0),
+                "origin": _value(item, "origin_country", ""),
+                "serialization": _value(item, "serialization", ""),
+                "pub_status": _value(item, "pub_status", ""),
+                "volumes_read": _value(item, "volumes_read", 0),
             })
             continue
 
@@ -85,6 +98,19 @@ def dashboard_records(records: Iterable[Any] | None = None) -> list[dict[str, An
             "poster_present": bool(_value(item, "poster_url") or _value(item, "poster_path")),
             "description_present": bool(str(_value(item, "synopsis", "") or "").strip()),
             "release_date": bool(aired_from or _value(item, "aired_to")),
+            "duration": _value(item, "duration", 0),
+            "season": _value(item, "season", ""),
+            "season_year": _value(item, "season_year"),
+            "airing_status": _value(item, "airing_status", ""),
+            "source_provider": _value(item, "source_provider", ""),
+            "mal_id": _value(item, "mal_id"),
+            "anilist_id": _value(item, "anilist_id"),
+            "kitsu_id": _value(item, "kitsu_id"),
+            "rewatches": _value(item, "rewatches", 0),
+            "origin": None,
+            "serialization": None,
+            "pub_status": _value(item, "airing_status", ""),
+            "volumes_read": 0,
         })
     return dashboard_rows
 

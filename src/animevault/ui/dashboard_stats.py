@@ -45,7 +45,7 @@ RADIAL_RANKINGS = (
 _FILTER_KEYS = {
     "media", "status", "format", "genre", "dates", "year", "activity_type",
     "tier", "rating", "completion", "favorite", "studio", "author", "artist",
-    "activity_event", "ranking",
+    "activity_event", "query", "ranking",
 }
 _MULTI_VALUE_KEYS = {"genre", "studio", "author", "artist"}
 
@@ -176,6 +176,22 @@ def _activity_types(rec, filters=None, now=None):
     ]
 
 
+def _query_blob(rec) -> str:
+    """Free-text search text shared by the dashboard bridge and the library."""
+    parts = [
+        _get(rec, "title", ""),
+        _get(rec, "media_type", ""),
+        _get(rec, "format", ""),
+        _get(rec, "status", ""),
+        _get(rec, "tier", ""),
+        _get(rec, "origin", "") or _get(rec, "origin_country", ""),
+        _get(rec, "source_provider", ""),
+    ]
+    for key in ("genres", "studios", "authors", "artists"):
+        parts.extend(_tag_values(rec, key))
+    return " ".join(str(part) for part in parts if part).casefold()
+
+
 def _keep(rec, f, now=None) -> bool:
     media = f.get("media", "all")
     if media != "all" and norm_media(_get(rec, "media_type")) != media:
@@ -241,6 +257,10 @@ def _keep(rec, f, now=None) -> bool:
                 return False
         elif activity_event not in activity_types:
             return False
+
+    query = str(f.get("query", "") or "").strip().casefold()
+    if query and query not in _query_blob(rec):
+        return False
     return True
 
 
@@ -474,6 +494,538 @@ def _sum_field(records, key):
     return total
 
 
+
+# ── Phase 1 reference-widget metrics ──────────────────────────────────────
+# These helpers extend the pure analytics layer with the metrics used by the
+# 26-widget dashboard reference.  They never invent values: missing metadata
+# produces an explicit unknown/zero bucket and the UI labels it as unavailable.
+
+MEDIA_LABELS = {"anime": "Anime", "manga": "Manga", "manhwa": "Manhwa", "manhua": "Manhua"}
+STATUS_WIDGET_ORDER = ("planned", "hold", "done", "dropped", "active")
+TIER_NUMBERS = {"SSS": 10, "SS": 9, "S": 8, "A": 7, "B": 6, "C": 5, "D": 4, "E": 3, "F": 2}
+PRINT_MEDIA = {"manga", "manhwa", "manhua"}
+
+
+def _as_int(value, default=0):
+    try:
+        if value in (None, ""):
+            return default
+        return int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _tier_key(rec):
+    raw = str(_get(rec, "tier", "") or "").strip().upper()
+    return raw if raw in TIER_NUMBERS else None
+
+
+def _media_type(rec):
+    return norm_media(_get(rec, "media_type"))
+
+
+def _status_key(rec):
+    return norm_status(_get(rec, "status"))
+
+
+def _record_total(rec):
+    return max(0, _as_int(_get(rec, "total", 0)))
+
+
+def _record_progress(rec):
+    return max(0, _as_int(_get(rec, "progress", 0)))
+
+
+def _record_tags(rec, key):
+    raw = _get(rec, key, []) or []
+    if isinstance(raw, str):
+        raw = [raw]
+    return list(dict.fromkeys(str(value).strip() for value in raw if str(value).strip()))
+
+
+def _media_counts(rows):
+    counts = Counter(_media_type(rec) for rec in rows)
+    return [{"key": key, "label": MEDIA_LABELS[key], "count": counts[key]}
+            for key in ("anime", "manga", "manhwa", "manhua")]
+
+
+def _status_counts(rows):
+    counts = Counter(_status_key(rec) for rec in rows)
+    labels = {
+        "planned": "Plan to Watch", "hold": "On Hold", "done": "Completed",
+        "dropped": "Dropped", "active": "Watching", "unknown": "Unknown",
+    }
+    result = [{"key": key, "label": labels[key], "count": counts[key]}
+              for key in STATUS_WIDGET_ORDER]
+    if counts["unknown"]:
+        result.append({"key": "unknown", "label": labels["unknown"], "count": counts["unknown"]})
+    return result
+
+
+def _tiers_all(rows):
+    counts = Counter(_tier_key(rec) for rec in rows if _tier_key(rec))
+    return [{"tier": tier, "count": counts[tier]} for tier in TIER_ORDER]
+
+
+def _top_tags(rows, key, limit):
+    counts = Counter()
+    for rec in rows:
+        counts.update(set(_record_tags(rec, key)))
+    return [{"label": label, "count": counts[label]} for label, _ in counts.most_common(limit)]
+
+
+def _genre_tier(rows):
+    stats = {}
+    for rec in rows:
+        tier = _tier_key(rec)
+        for genre in set(_record_tags(rec, "genres")):
+            entry = stats.setdefault(genre, {"count": 0, "tiered": 0, "tier_sum": 0, "s_plus": 0})
+            entry["count"] += 1
+            if tier:
+                entry["tiered"] += 1
+                entry["tier_sum"] += TIER_NUMBERS[tier]
+                if tier in {"SSS", "SS", "S"}:
+                    entry["s_plus"] += 1
+    result = []
+    for genre, entry in stats.items():
+        result.append({
+            "label": genre,
+            "count": entry["count"],
+            "tieredCount": entry["tiered"],
+            "avgTier": round(entry["tier_sum"] / entry["tiered"], 2) if entry["tiered"] else None,
+            "sPlus": entry["s_plus"],
+        })
+    result.sort(key=lambda item: (-item["count"], item["label"].casefold()))
+    return result[:12]
+
+
+def _studio_rows(rows, limit=10):
+    counts = Counter()
+    for rec in rows:
+        if _media_type(rec) != "anime":
+            continue
+        counts.update(set(_record_tags(rec, "studios")))
+    return [{"label": label, "count": counts[label]} for label, _ in counts.most_common(limit)]
+
+
+def _season_rows(rows):
+    counts = Counter()
+    for rec in rows:
+        if _media_type(rec) != "anime":
+            continue
+        season = str(_get(rec, "season", "") or "").strip().title()
+        if season:
+            counts[season] += 1
+    return [{"key": season.lower(), "label": season, "count": counts[season]}
+            for season in ("Winter", "Spring", "Summer", "Fall")]
+
+
+def _progress_buckets(rows):
+    labels = ["0%", "1–25%", "26–50%", "51–75%", "76–99%", "100%"]
+    counts = [0] * 6
+    unknown = 0
+    for rec in rows:
+        total = _record_total(rec)
+        if total <= 0:
+            unknown += 1
+            continue
+        progress = min(_record_progress(rec), total)
+        ratio = progress / total
+        if ratio <= 0:
+            counts[0] += 1
+        elif ratio <= 0.25:
+            counts[1] += 1
+        elif ratio <= 0.5:
+            counts[2] += 1
+        elif ratio <= 0.75:
+            counts[3] += 1
+        elif ratio < 1:
+            counts[4] += 1
+        else:
+            counts[5] += 1
+    return {
+        "buckets": [{"key": str(index), "label": labels[index], "count": counts[index]}
+                    for index in range(6)],
+        "known": sum(counts),
+        "unknown": unknown,
+    }
+
+
+def _marathon_rows(rows):
+    anime = sorted(
+        (rec for rec in rows if _media_type(rec) == "anime" and _record_total(rec) > 0),
+        key=lambda rec: (_record_total(rec), _record_progress(rec)),
+        reverse=True,
+    )[:10]
+    reading = sorted(
+        (rec for rec in rows if _media_type(rec) in PRINT_MEDIA and _record_total(rec) > 0),
+        key=lambda rec: (_record_total(rec), _record_progress(rec)),
+        reverse=True,
+    )[:10]
+    return {
+        "anime": [{
+            "title": str(_get(rec, "title", "") or ""),
+            "episodes": _record_total(rec),
+            "watched": _record_progress(rec),
+            "tier": _tier_key(rec) or "—",
+            "media": "Anime",
+        } for rec in anime],
+        "reading": [{
+            "title": str(_get(rec, "title", "") or ""),
+            "chapters": _record_total(rec),
+            "read": _record_progress(rec),
+            "tier": _tier_key(rec) or "—",
+            "media": MEDIA_LABELS.get(_media_type(rec), _media_type(rec).title()),
+        } for rec in reading],
+    }
+
+
+def _origin_rows(rows):
+    counts = Counter()
+    missing = 0
+    for rec in rows:
+        if _media_type(rec) == "anime":
+            # Anime origin country is not a tracked field in the library model.
+            continue
+        origin = str(_get(rec, "origin", "") or _get(rec, "origin_country", "") or "").strip()
+        if origin:
+            counts[origin.upper()] += 1
+        else:
+            missing += 1
+    return {"items": [{"key": key, "label": key, "count": counts[key]} for key, _ in counts.most_common(12)],
+            "missing": missing}
+
+
+def _source_rows(rows):
+    counts = Counter()
+    missing = 0
+    for rec in rows:
+        source = str(_get(rec, "source_provider", "") or _get(rec, "source", "") or "").strip()
+        if source:
+            counts[source] += 1
+        else:
+            missing += 1
+    return {"items": [{"key": key, "label": key, "count": counts[key]} for key, _ in counts.most_common(12)],
+            "missing": missing}
+
+
+def _rewatch_rows(rows):
+    counts = [0, 0, 0, 0]
+    for rec in rows:
+        counts[min(3, max(0, _as_int(_get(rec, "rewatches", 0))))] += 1
+    return [
+        {"key": "0", "label": "0x (First)", "count": counts[0]},
+        {"key": "1", "label": "1x Rewatch", "count": counts[1]},
+        {"key": "2", "label": "2x Rewatch", "count": counts[2]},
+        {"key": "3+", "label": "3x+ Rewatch", "count": counts[3]},
+    ]
+
+
+def _runtime_rows(rows):
+    labels = ["<15m", "15–22m", "23–25m", "26–40m", "41–114m", "115m+"]
+    counts = [0] * 6
+    unknown = 0
+    for rec in rows:
+        if _media_type(rec) != "anime":
+            continue
+        duration = _as_int(_get(rec, "duration", 0))
+        if duration <= 0:
+            unknown += 1
+            continue
+        if duration < 15:
+            index = 0
+        elif duration <= 22:
+            index = 1
+        elif duration <= 25:
+            index = 2
+        elif duration <= 40:
+            index = 3
+        elif duration <= 114:
+            index = 4
+        else:
+            index = 5
+        counts[index] += 1
+    return {
+        "buckets": [{"key": str(index), "label": labels[index], "count": counts[index]}
+                    for index in range(6)],
+        "total": sum(counts),
+        "unknown": unknown,
+    }
+
+
+def _lifecycle_rows(rows):
+    def status_text(rec):
+        return str(_get(rec, "pub_status", "") or _get(rec, "airing_status", "") or "").lower()
+
+    def anime_finished(rec):
+        return _status_key(rec) == "done"
+
+    def anime_airing(rec):
+        text = status_text(rec)
+        if "finished" in text or "complete" in text:
+            return False
+        if "ongoing" in text or "airing" in text or "releasing" in text:
+            return True
+        return _status_key(rec) == "active"
+
+    def print_completed(rec):
+        text = status_text(rec)
+        if "finished" in text or "complete" in text:
+            return True
+        return _status_key(rec) == "done"
+
+    def print_ongoing(rec):
+        text = status_text(rec)
+        if "finished" in text or "complete" in text:
+            return False
+        if "ongoing" in text or "publishing" in text or "serialized" in text:
+            return True
+        return _status_key(rec) == "active"
+
+    anime = [rec for rec in rows if _media_type(rec) == "anime"]
+    print_records = [rec for rec in rows if _media_type(rec) in PRINT_MEDIA]
+    return {
+        "animeFinished": sum(1 for rec in anime if anime_finished(rec)),
+        "animeAiring": sum(1 for rec in anime if anime_airing(rec)),
+        "printOngoing": sum(1 for rec in print_records if print_ongoing(rec)),
+        "printCompleted": sum(1 for rec in print_records if print_completed(rec)),
+        "animeTotal": len(anime),
+        "printTotal": len(print_records),
+        "basis": "Current status plus airing/publication metadata; missing metadata falls back to current status.",
+    }
+
+
+def _activity_feed(events, limit=100):
+    feed = []
+    for event in events[:limit]:
+        event_date = event["date"]
+        feed.append({
+            "date": event_date.isoformat() if hasattr(event_date, "isoformat") else str(event_date),
+            "label": event["label"],
+            "title": event["title"],
+            "media": event["media"],
+            "type": event["type"],
+            "id": event["id"],
+        })
+    return feed
+
+
+def _velocity_heatmap(events, now):
+    today = now.date()
+    start = today - timedelta(days=today.weekday(), weeks=11)
+    day_counts = Counter(
+        event["date"] for event in events
+        if isinstance(event["date"], date) and start <= event["date"] <= today
+    )
+    weeks = []
+    cursor = start
+    for _ in range(12):
+        cells = []
+        for day_offset in range(7):
+            day = cursor + timedelta(days=day_offset)
+            cells.append(day_counts.get(day, 0))
+        weeks.append({"label": cursor.strftime("%b %d"), "cells": cells})
+        cursor += timedelta(days=7)
+
+    active_dates = set(day_counts)
+    streak = 0
+    if day_counts.get(today, 0) > 0:
+        cursor = today
+        while day_counts.get(cursor, 0) > 0:
+            streak += 1
+            cursor -= timedelta(days=1)
+
+    last_active = max(active_dates) if active_dates else None
+    last_streak = 0
+    if last_active:
+        cursor = last_active
+        while day_counts.get(cursor, 0) > 0:
+            last_streak += 1
+            cursor -= timedelta(days=1)
+
+    longest = 0
+    current_run = 0
+    previous = None
+    for day in sorted(active_dates):
+        if previous is not None and (day - previous).days == 1:
+            current_run += 1
+        else:
+            current_run = 1
+        longest = max(longest, current_run)
+        previous = day
+
+    return {
+        "weeks": weeks,
+        "today": day_counts.get(today, 0),
+        "streak": streak,
+        "lastStreak": last_streak,
+        "longestStreak": longest,
+        "lastActive": last_active.isoformat() if last_active else None,
+        "start": start.isoformat(),
+        "end": today.isoformat(),
+        "max": max((max(week["cells"]) for week in weeks), default=0),
+    }
+
+
+def _db_coverage(rows):
+    def flag(rec, field):
+        value = _get(rec, field, None)
+        if isinstance(value, str):
+            return bool(value.strip())
+        return bool(value)
+
+    def has_id(rec, field):
+        value = _get(rec, field, None)
+        return bool(value) and str(value).strip() not in ("", "0", "None")
+
+    def has_text(rec, field):
+        return bool(str(_get(rec, field, "") or "").strip())
+
+    def has_genres(rec):
+        return bool(_record_tags(rec, "genres"))
+
+    def has_total(rec):
+        return _record_total(rec) > 0
+
+    specs = (
+        ("Poster / cover", lambda rec: flag(rec, "poster_present") or has_text(rec, "cover_url")
+         or has_text(rec, "cover_path") or has_text(rec, "poster_url") or has_text(rec, "poster_path")),
+        ("Synopsis", lambda rec: flag(rec, "description_present") or has_text(rec, "synopsis")),
+        ("Genres", has_genres),
+        ("Release date", lambda rec: flag(rec, "release_date") or _as_int(_get(rec, "year"), 0) > 0),
+        ("Progress total", has_total),
+        ("AniList ID", lambda rec: has_id(rec, "anilist_id")),
+        ("MAL ID", lambda rec: has_id(rec, "mal_id")),
+        ("Kitsu / MangaDex ID", lambda rec: has_id(rec, "kitsu_id")),
+    )
+    colors = ("#10b981", "#06b6d4", "#8b5cf6", "#f59e0b", "#3b82f6", "#ec4899", "#f43f5e", "#14b8a6")
+    total = len(rows)
+    return [
+        {"label": label, "count": sum(1 for rec in rows if predicate(rec)),
+         "percent": round(sum(1 for rec in rows if predicate(rec)) * 100 / total, 1) if total else 0,
+         "color": color}
+        for (label, predicate), color in zip(specs, colors)
+    ]
+
+
+def _roi_titles(rows):
+    result = []
+    for rec in rows:
+        tier = _tier_key(rec)
+        total = _record_total(rec)
+        if not tier or total <= 0:
+            continue
+        result.append({
+            "title": str(_get(rec, "title", "") or ""),
+            "units": total,
+            "tierNum": TIER_NUMBERS[tier],
+            "tier": tier,
+            "media": MEDIA_LABELS.get(_media_type(rec), _media_type(rec).title()),
+            "watched": _record_progress(rec),
+        })
+    result.sort(key=lambda item: (-item["units"], -item["tierNum"], item["title"].casefold()))
+    return result[:28]
+
+
+def _genre_cooccurrence(rows):
+    pairs = {}
+    for rec in rows:
+        genres = list(dict.fromkeys(_record_tags(rec, "genres")))
+        for first_index in range(len(genres)):
+            for second_index in range(first_index + 1, len(genres)):
+                first, second = genres[first_index], genres[second_index]
+                key = tuple(sorted((first.casefold(), second.casefold())))
+                entry = pairs.setdefault(key, {"source": first, "target": second, "weight": 0})
+                entry["weight"] += 1
+    return sorted(pairs.values(), key=lambda item: (-item["weight"], item["source"].casefold(), item["target"].casefold()))[:60]
+
+
+def _decade_breakdown(rows):
+    decades = {}
+    for rec in rows:
+        year = _as_int(_get(rec, "year"), 0)
+        if year < 1980 or year > 2029:
+            continue
+        decade = f"{(year // 10) * 10}s"
+        entry = decades.setdefault(decade, {"decade": decade, "anime": 0, "manga": 0, "manhwa": 0, "manhua": 0})
+        media = _media_type(rec)
+        if media in entry:
+            entry[media] += 1
+    order = ["1980s", "1990s", "2000s", "2010s", "2020s"]
+    keys = [key for key in order if key in decades] + sorted(key for key in decades if key not in order)
+    return [{**decades[key], "total": sum(decades[key][media] for media in ("anime", "manga", "manhwa", "manhua"))}
+            for key in keys]
+
+
+def _dna_profile(rows):
+    total = len(rows)
+    if total == 0:
+        return {"scores": [], "archetype": "EMPTY VAULT", "note": "No records match the current filters."}
+    active = [rec for rec in rows if _status_key(rec) == "active"]
+    completed = [rec for rec in rows if _status_key(rec) == "done"]
+    active_units = [_record_progress(rec) for rec in active if _record_total(rec) > 0]
+    binge = min(100, round(sum(active_units) / len(active_units))) if active_units else 0
+    known = [min(_record_progress(rec), _record_total(rec)) / _record_total(rec)
+             for rec in rows if _record_total(rec) > 0]
+    completion = round(sum(known) / len(known) * 100, 1) if known else 0
+    modern = sum(1 for rec in rows if _as_int(_get(rec, "year"), 0) >= 2015) / total * 100
+    rewatch_values = [_as_int(_get(rec, "rewatches", 0)) for rec in completed]
+    loyalty = min(100, round(sum(rewatch_values) / len(rewatch_values) * 33.333)) if rewatch_values else 0
+    tiered = [rec for rec in rows if _tier_key(rec)]
+    strict = (sum(1 for rec in tiered if _tier_key(rec) in {"SSS", "SS", "S"}) / len(tiered) * 100
+              if tiered else 0)
+    print_share = sum(1 for rec in rows if _media_type(rec) in PRINT_MEDIA) / total * 100
+    scores = [
+        {"key": "binge", "label": "Binge Stamina", "value": binge},
+        {"key": "completion", "label": "Completion", "value": completion},
+        {"key": "modern", "label": "Modern Era", "value": round(modern, 1)},
+        {"key": "loyalty", "label": "Rewatch Loyalty", "value": loyalty},
+        {"key": "strictness", "label": "Tier Strictness", "value": round(strict, 1)},
+        {"key": "print", "label": "Print Affinity", "value": round(print_share, 1)},
+    ]
+    archetype = "MARATHON TITAN" if binge >= 70 else (
+        "WEBTOON SAGE" if print_share >= 50 and modern >= 50 else "VAULT CURATOR"
+    )
+    return {"scores": scores, "archetype": archetype,
+            "note": "Derived from the filtered collection; not a measured score."}
+
+
+def _burndown(rows):
+    planned = [rec for rec in rows if _status_key(rec) == "planned"]
+    backlog = len(planned)
+    units = sum(_record_total(rec) for rec in planned if _record_total(rec) > 0)
+    basis = "sum of planned episode/chapter totals"
+    if units <= 0 and backlog:
+        units = backlog
+        basis = "planned titles (no totals available; 1 unit each)"
+    pace = 15
+    days = (units + pace - 1) // pace if units else 0
+    projection = []
+    for index in range(9):
+        day = round(days * index / 8, 2)
+        projection.append({"day": day, "remaining": max(0, units - pace * day)})
+    return {"backlog": backlog, "units": units, "defaultPace": pace, "daysAtDefault": days,
+            "basis": basis, "projection": projection}
+
+
+def _watch_hours(rows):
+    total = 0.0
+    tracked = 0
+    for rec in rows:
+        if _media_type(rec) != "anime":
+            continue
+        duration = _as_int(_get(rec, "duration", 0))
+        if duration <= 0:
+            continue
+        total_records = _record_total(rec)
+        watched = min(_record_progress(rec), total_records) if total_records > 0 else _record_progress(rec)
+        total += watched * duration / 60.0
+        tracked += 1
+    return {"hours": round(total, 1) if tracked else None, "tracked": tracked,
+            "basis": "Anime episodes × stored duration (minutes); print reading time is not tracked."}
+
+
+
 def build_dashboard(records, filters=None, now=None) -> dict:
     now = now or datetime.now()
     f = filters or {}
@@ -639,6 +1191,8 @@ def build_dashboard(records, filters=None, now=None) -> dict:
         return [{"value": v, "label": v.title() if v.islower() else v} for v in values]
 
     radial = _radial_data(rows, allrec, f, now)
+    velocity = _velocity_heatmap(events, now)
+    burndown = _burndown(rows)
     return {
         "updatedAt": now.isoformat(timespec="seconds"),
         "allCount": len(allrec),
@@ -738,6 +1292,36 @@ def build_dashboard(records, filters=None, now=None) -> dict:
             }
             for event in events[:8]
         ],
+        "watchHours": _watch_hours(rows),
+        "mediaCounts": _media_counts(allrec),
+        "statusCounts": _status_counts(rows),
+        "tiersAll": _tiers_all(rows),
+        "studios": _studio_rows(rows),
+        "seasons": _season_rows(rows),
+        "progressBuckets": _progress_buckets(rows),
+        "marathons": _marathon_rows(rows),
+        "origins": _origin_rows(rows),
+        "sourceProviders": _source_rows(rows),
+        "rewatches": _rewatch_rows(rows),
+        "runtimes": _runtime_rows(rows),
+        "lifecycle": _lifecycle_rows(rows),
+        "velocityHeatmap": velocity,
+        "activitySpark": {
+            "labels": [week["label"] for week in velocity["weeks"]],
+            "values": [sum(week["cells"]) for week in velocity["weeks"]],
+        },
+        "activityFeed": _activity_feed(events),
+        "dbCoverage": _db_coverage(rows),
+        "roiTitles": _roi_titles(rows),
+        "genreCooccurrence": _genre_cooccurrence(rows),
+        "genreTier": _genre_tier(rows),
+        "decadeBreakdown": _decade_breakdown(rows),
+        "decadeExcluded": sum(1 for rec in rows if not (1980 <= _as_int(_get(rec, "year"), 0) <= 2029)),
+        "dna": _dna_profile(rows),
+        "burndown": burndown,
+        "burnbacklog": burndown["backlog"],
+        "totalAll": len(allrec),
+        "query": f.get("query", ""),
         "radial": radial,
         # filter options come from ALL records so choosing one never empties the lists
         "options": {

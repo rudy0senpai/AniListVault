@@ -233,11 +233,12 @@ export default function GachaVault({
     <VaultSidebar category={category} section="dashboard" onCategory={setCategoryView} onNavigate={navigate} t={t} />
     <main className="gv-main">
       <VaultHeader title={title} count={items.length} onAdd={() => bridge?.menuAction?.("add_media")} onSettings={() => navigate("settings")} t={t} />
-      <div className="gv-analytics"><GachaDashboard items={items} t={t}
+      <div className="gv-analytics"><GachaDashboard api={bridge} items={items} t={t}
         onOpenRecord={(id) => {
           const item = items.find((entry) => idOf(entry) === String(id));
           if (item) onOpen?.(item);
         }}
+        onBack={() => navigate("library")}
         onRecommendations={() => bridge?.openRecommendations?.()} /></div>
     </main>
   </div>;
