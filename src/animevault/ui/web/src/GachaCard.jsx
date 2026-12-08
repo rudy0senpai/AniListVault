@@ -59,7 +59,6 @@ export function GachaCardFront({
   selectionMode,
   selected,
   t,
-  onOpen,
   onSelect,
   onMenu,
 }) {
@@ -113,17 +112,6 @@ export function GachaCardFront({
         <span className="gvc-chip" style={{ "--h": typeIdentity.h }}>{typeIdentity.label}</span>
         {fav && <span className="gvc-fav" title={t("Favorite")} aria-label={t("Favorite")}>♥</span>}
         {completed && <span className="gvc-complete-chip" title={t("Completed")}>✓ {t("Completed")}</span>}
-        <button
-          type="button"
-          className="gvc-card-inspect"
-          aria-label={`${t("Inspect")} ${title}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            selectionMode ? onSelect() : onOpen();
-          }}
-        >
-          {t("Inspect")} ↗
-        </button>
       </div>
 
       <TierCrest tier={tierKey} />
@@ -201,6 +189,7 @@ export const GachaCard = memo(function GachaCard({
   onOpen,
   onSelect,
   onMenu,
+  onEdit,
 }) {
   const cardRef = useRef(null);
   const tierKey = normalizeTierKey(item?.tier);
@@ -230,6 +219,7 @@ export const GachaCard = memo(function GachaCard({
   }, []);
 
   const handleKeyDown = useCallback((event) => {
+    if (event.target instanceof Element && event.target.closest("button")) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onToggleFlip();
@@ -271,12 +261,45 @@ export const GachaCard = memo(function GachaCard({
             selectionMode={selectionMode}
             selected={selected}
             t={t}
-            onOpen={onOpen}
             onSelect={onSelect}
             onMenu={onMenu}
           />
         </div>
         <div className="gvc-ring" aria-hidden="true" />
+      </div>
+      <div className="gvc-card-actions">
+        <button
+          type="button"
+          className="gvc-card-open"
+          aria-label={`${t("Open detail")} ${title}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            selectionMode ? onSelect() : onOpen();
+          }}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
+        {!selectionMode && (
+          <button
+            type="button"
+            className="gvc-card-edit"
+            aria-label={`${t("Edit")} ${title}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onEdit();
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 20h4L18 10l-4-4L4 16v4Z" />
+              <path d="m14 6 4 4" />
+            </svg>
+          </button>
+        )}
       </div>
     </article>
   );

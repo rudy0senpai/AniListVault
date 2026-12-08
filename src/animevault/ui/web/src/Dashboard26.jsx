@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ChartJS from "chart.js/auto";
 import "./dashboard26.css";
 
@@ -79,6 +79,81 @@ const shortDate = (value) => {
 
 const withAll = (label, options) => [{ value: "all", label }, ...(options || [])];
 
+const useReducedMotion = () => {
+  const [reduced, setReduced] = useState(() => (
+    typeof window !== "undefined" && window.matchMedia
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false
+  ));
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return undefined;
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReduced(query.matches);
+    update();
+    query.addEventListener?.("change", update);
+    return () => query.removeEventListener?.("change", update);
+  }, []);
+
+  return reduced;
+};
+
+const useInView = ({ threshold = 0.08, rootMargin = "0px 0px -8% 0px", once = true } = {}) => {
+  const ref = useRef(null);
+  const [inView, setInView] = useState(false);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return undefined;
+    if (typeof IntersectionObserver === "undefined") {
+      setInView(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (entry.isIntersecting) {
+          setInView(true);
+          if (once) observer.disconnect();
+        }
+      },
+      { threshold, rootMargin },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [threshold, rootMargin, once]);
+
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || typeof IntersectionObserver === "undefined") return;
+    const rect = element.getBoundingClientRect();
+    if (rect.top < window.innerHeight && rect.bottom > 0) setInView(true);
+  }, []);
+
+  return [ref, inView];
+};
+
+const Bar = ({ width, background, className = "", style = {}, title }) => {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return (
+    <i
+      className={className}
+      title={title}
+      style={{
+        width: mounted ? width : 0,
+        background,
+        transition: "width 700ms cubic-bezier(0.22, 1, 0.36, 1)",
+        ...style,
+      }}
+    />
+  );
+};
+
 const chartBase = (palette, extra = {}) => ({
   responsive: true,
   maintainAspectRatio: false,
@@ -93,7 +168,8 @@ const chartBase = (palette, extra = {}) => ({
       titleColor: palette.text,
       bodyColor: palette.text,
       padding: 10,
-      cornerRadius: 8,
+            cornerRadius: 8,
+            animation: { duration: 150 },
     },
   },
   scales: {
@@ -103,17 +179,18 @@ const chartBase = (palette, extra = {}) => ({
   ...extra,
 });
 
-function Chart({ type, data, options, height = 240, className = "" }) {
+function Chart({ type, data, options, height = 240, className = "", animateOnUpdate = false }) {
   const canvasRef = useRef(null);
   const chartRef = useRef(null);
+  const animateRef = useRef(animateOnUpdate);
+  animateRef.current = animateOnUpdate;
   const dataJson = JSON.stringify(data || {});
   const optionsJson = JSON.stringify(options || {});
+  const firstUpdateRef = useRef(true);
+  // The chart is created once; the effect below handles data changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!canvasRef.current) return undefined;
-    if (chartRef.current) {
-      chartRef.current.destroy();
-      chartRef.current = null;
-    }
     chartRef.current = new ChartJS(canvasRef.current, {
       type,
       data: data || {},
@@ -123,8 +200,37 @@ function Chart({ type, data, options, height = 240, className = "" }) {
       chartRef.current?.destroy();
       chartRef.current = null;
     };
-    // The signatures keep charts stable while unrelated re-renders occur.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!chartRef.current) {
+      chartRef.current = new ChartJS(canvasRef.current, {
+        type,
+        data: data || {},
+        options: { responsive: true, maintainAspectRatio: false, animation: { duration: 450 }, ...(options || {}) },
+      });
+      firstUpdateRef.current = false;
+      return;
+    }
+    if (firstUpdateRef.current) {
+      firstUpdateRef.current = false;
+      return;
+    }
+    const chart = chartRef.current;
+    if (chart.config.type !== type) {
+      chart.destroy();
+      chartRef.current = new ChartJS(canvasRef.current, {
+        type,
+        data: data || {},
+        options: { responsive: true, maintainAspectRatio: false, animation: { duration: 450 }, ...(options || {}) },
+      });
+      return;
+    }
+    chart.data = data || {};
+    chart.options = { responsive: true, maintainAspectRatio: false, animation: { duration: 450 }, ...(options || {}) };
+    // Filter changes update the existing chart without replaying its entrance.
+    // The Burndown passes animateOnUpdate so pace changes stay lively.
+    chart.update(animateRef.current ? "active" : "none");
   }, [type, dataJson, optionsJson]);
   return (
     <div className={`d26-chart ${className}`} style={{ height }}>
@@ -134,8 +240,14 @@ function Chart({ type, data, options, height = 240, className = "" }) {
 }
 
 function Widget({ index, title, subtitle, children, className = "", actions, unavailable }) {
+  const [ref, inView] = useInView({ threshold: 0.08 });
+  const delay = Math.max(0, Math.min(index - 2, 12)) * 40;
   return (
-    <section className={`d26-widget ${className}`}>
+    <section
+      ref={ref}
+      className={`d26-widget ${className} ${inView ? "is-revealed" : ""}`}
+      style={{ "--reveal-delay": `${delay}ms` }}
+    >
       <header className="d26-widget-head">
         <span className="d26-widget-index">WIDGET {String(index).padStart(2, "0")}</span>
         <div className="d26-widget-titles">
@@ -153,14 +265,68 @@ function Widget({ index, title, subtitle, children, className = "", actions, una
 
 const Unavailable = ({ children }) => <div className="d26-unavailable">{children}</div>;
 
-function KpiCard({ label, value, note, tone = "violet", icon }) {
+function KpiCard({ label, value, note, tone = "violet", icon, animatedValue, format, enabled = true, duration = 650 }) {
+  const [display, setDisplay] = useState(() => (enabled && animatedValue != null ? 0 : animatedValue ?? 0));
+  const displayRef = useRef(display);
+  const rafRef = useRef(0);
+  const startedRef = useRef(false);
+  const firstValueRef = useRef(animatedValue);
+  const [flash, setFlash] = useState(false);
+
+  useEffect(() => {
+    if (animatedValue == null) {
+      setDisplay(0);
+      displayRef.current = 0;
+      return undefined;
+    }
+    if (!enabled) {
+      setDisplay(animatedValue);
+      displayRef.current = animatedValue;
+      return undefined;
+    }
+    if (!startedRef.current) {
+      startedRef.current = true;
+      displayRef.current = 0;
+      setDisplay(0);
+    }
+    const from = displayRef.current;
+    const to = animatedValue;
+    if (from === to) return undefined;
+    const start = performance.now();
+    const step = (now) => {
+      const elapsed = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - elapsed, 3);
+      const current = from + (to - from) * eased;
+      displayRef.current = current;
+      setDisplay(current);
+      if (elapsed < 1) rafRef.current = requestAnimationFrame(step);
+      else {
+        displayRef.current = to;
+        setDisplay(to);
+      }
+    };
+    rafRef.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [animatedValue, enabled, duration]);
+
+  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
+
+  useEffect(() => {
+    if (firstValueRef.current === animatedValue) return undefined;
+    firstValueRef.current = animatedValue;
+    setFlash(true);
+    const timer = window.setTimeout(() => setFlash(false), 240);
+    return () => window.clearTimeout(timer);
+  }, [animatedValue]);
+
+  const text = animatedValue == null ? value : format ? format(display) : String(display);
   return (
     <div className={`d26-kpi d26-kpi--${tone}`}>
       <div className="d26-kpi-top">
         <span>{label}</span>
         {icon && <i className="d26-kpi-icon">{icon}</i>}
       </div>
-      <strong>{value}</strong>
+      <strong className={flash ? "d26-kpi-value is-flashing" : "d26-kpi-value"}>{text}</strong>
       {note && <small>{note}</small>}
     </div>
   );
@@ -202,15 +368,14 @@ function StackedStatus({ items, total, palette }) {
     <div className="d26-stacked">
       <div className="d26-stacked-bar">
         {items.map((item) => (
-          <div
-            key={item.key}
-            title={`${STATUS_LABELS[item.key] || item.label}: ${item.count}`}
-            style={{
-              width: `${(item.count / safeTotal) * 100}%`,
-              background: STATUS_COLORS[item.key] || palette.accent,
-              opacity: item.count ? 1 : 0.18,
-            }}
-          />
+          <Bar
+                    key={item.key}
+                    className="d26-stacked-segment"
+                    width={`${(item.count / safeTotal) * 100}%`}
+                    background={STATUS_COLORS[item.key] || palette.accent}
+                    style={{ opacity: item.count ? 1 : 0.18 }}
+                    title={`${STATUS_LABELS[item.key] || item.label}: ${item.count}`}
+                  />
         ))}
       </div>
       <div className="d26-stacked-legend">
@@ -238,13 +403,11 @@ function TierPyramid({ tiers, palette }) {
                               <div className="d26-pyramid-row" key={tier.tier}>
                                 <span className="d26-pyramid-tier" style={{ color: TIER_COLORS[tier.tier] || palette.text }}>{tier.tier}</span>
                                 <div className="d26-pyramid-track">
-                                  <i
-                                    style={{
-                                      width: `${width}%`,
-                                      background: filled ? `linear-gradient(90deg, ${TIER_COLORS[tier.tier]}44, ${TIER_COLORS[tier.tier]}dd)` : "transparent",
-                                      boxShadow: filled ? `0 0 14px ${TIER_COLORS[tier.tier]}55` : "none",
-                                    }}
-                                  />
+                                  <Bar
+                                                                      width={`${width}%`}
+                                                                      background={filled ? `linear-gradient(90deg, ${TIER_COLORS[tier.tier]}44, ${TIER_COLORS[tier.tier]}dd)` : "transparent"}
+                                                                      style={{ boxShadow: filled ? `0 0 14px ${TIER_COLORS[tier.tier]}55` : "none" }}
+                                                                    />
                                 </div>
                                 <span className="d26-pyramid-count">{fmt(tier.count)}</span>
                               </div>
@@ -264,13 +427,11 @@ function Leaderboard({ items, palette, emptyLabel = "No data" }) {
           <span className="d26-rank">#{index + 1}</span>
           <span className="d26-leader-name">{item.label}</span>
           <div className="d26-leader-track">
-            <i
-              style={{
-                width: `${(item.count / max) * 100}%`,
-                background: `linear-gradient(90deg, ${palette.accent}88, ${palette.secondary})`,
-              }}
-            />
-          </div>
+                      <Bar
+                        width={`${(item.count / max) * 100}%`}
+                        background={`linear-gradient(90deg, ${palette.accent}88, ${palette.secondary})`}
+                      />
+                    </div>
           <span className="d26-leader-value">{fmt(item.count)}</span>
         </div>
       ))}
@@ -291,20 +452,16 @@ function MarathonList({ items, unit, valueKey, watchedKey, palette, emptyLabel }
             <b>{fmt(item[valueKey])} {unit}</b>
           </div>
           <div className="d26-marathon-track">
-            <i
-              style={{
-                width: `${(item[valueKey] / max) * 100}%`,
-                background: `linear-gradient(90deg, ${palette.accent}88, ${palette.secondary})`,
-              }}
-            />
-            <i
-              className="d26-marathon-watched"
-              style={{
-                width: `${item[valueKey] ? Math.min(100, ((item[watchedKey] || 0) / item[valueKey]) * 100) : 0}%`,
-                background: "rgba(255,255,255,0.55)",
-              }}
-            />
-          </div>
+                      <Bar
+                        width={`${(item[valueKey] / max) * 100}%`}
+                        background={`linear-gradient(90deg, ${palette.accent}88, ${palette.secondary})`}
+                      />
+                      <Bar
+                        className="d26-marathon-watched"
+                        width={`${item[valueKey] ? Math.min(100, ((item[watchedKey] || 0) / item[valueKey]) * 100) : 0}%`}
+                        background="rgba(255,255,255,0.55)"
+                      />
+                    </div>
           <div className="d26-marathon-sub">{fmt(item[watchedKey] || 0)} / {fmt(item[valueKey])} {unit} watched</div>
         </div>
       ))}
@@ -316,6 +473,12 @@ function SemiGauge({ label, value, total, color, sub, palette }) {
   const pct = total > 0 ? Math.min(100, (value / total) * 100) : 0;
   const radius = 78;
   const circumference = Math.PI * radius;
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  const offset = mounted ? circumference - (pct / 100) * circumference : circumference;
   return (
     <div className="d26-gauge">
       <svg viewBox="0 0 200 120" role="img" aria-label={`${label}: ${pct.toFixed(1)}%`}>
@@ -327,8 +490,8 @@ function SemiGauge({ label, value, total, color, sub, palette }) {
           strokeWidth="14"
           strokeLinecap="round"
           strokeDasharray={circumference}
-          strokeDashoffset={circumference - (pct / 100) * circumference}
-          style={{ transition: "stroke-dashoffset 600ms ease" }}
+          strokeDashoffset={offset}
+                    style={{ transition: mounted ? "stroke-dashoffset 600ms ease" : "none" }}
         />
         <text x="100" y="86" textAnchor="middle" className="d26-gauge-value">{pct.toFixed(1)}%</text>
       </svg>
@@ -404,12 +567,12 @@ function Burndown({ burndown, palette }) {
         <strong>{pace} units/day</strong>
       </label>
       <div className="d26-burndown-basis">{burndown.basis}</div>
-      <Chart type="line" data={chartData} options={options} height={190} />
+      <Chart type="line" data={chartData} options={options} height={190} animateOnUpdate />
     </div>
   );
 }
 
-function Constellation({ edges, genres, palette }) {
+function Constellation({ edges, genres, palette, motionAllowed = true }) {
   const nodes = useMemo(
     () => genres.slice(0, 8).map((genre, index) => ({
       ...genre,
@@ -448,7 +611,30 @@ function Constellation({ edges, genres, palette }) {
             />
           );
         })}
-        {nodes.map((node) => {
+                {motionAllowed
+                  ? visibleEdges.map((edge, index) => {
+                      const source = position(edge.source);
+                      const target = position(edge.target);
+                      return (
+                        <circle
+                          key={`packet-${edge.source}-${edge.target}-${index}`}
+                          cx={source.x}
+                          cy={source.y}
+                          r="2.4"
+                          fill={palette.secondary}
+                          opacity="0.9"
+                        >
+                          <animateMotion
+                            dur={`${4 + (index % 5) * 0.8}s`}
+                            begin={`-${(index % 7) * 0.4}s`}
+                            repeatCount="indefinite"
+                            path={`M ${source.x} ${source.y} Q ${cx} ${cy} ${target.x} ${target.y}`}
+                          />
+                        </circle>
+                      );
+                    })
+                  : null}
+                {nodes.map((node) => {
           const point = position(node.label);
           return (
             <g
@@ -499,10 +685,11 @@ function VelocityHeatmap({ heatmap, palette }) {
                 key={`${week.label}-${dayIndex}`}
                 className={`d26-velocity-cell ${weekIndex === 11 && dayIndex === 6 ? "is-today" : ""}`}
                 style={{
-                  background: cell
-                    ? `rgba(139, 92, 246, ${0.14 + (cell / max) * 0.8})`
-                    : "rgba(30, 41, 59, 0.55)",
-                }}
+                                  background: cell
+                                    ? `rgba(139, 92, 246, ${0.14 + (cell / max) * 0.8})`
+                                    : "rgba(30, 41, 59, 0.55)",
+                                  "--cell-delay": `${Math.min(weekIndex * 10 + dayIndex * 4, 240)}ms`,
+                                }}
                 title={`${week.label} ${DAY_NAMES[dayIndex]}: ${cell} episode/chapter update${cell === 1 ? "" : "s"}`}
               />
             ))}
@@ -533,8 +720,11 @@ function DbCoverage({ items, palette }) {
             <b>{fmt(item.count)} <em>({item.percent}%)</em></b>
           </div>
           <div className="d26-db-track">
-            <i style={{ width: `${(item.count / max) * 100}%`, background: item.color }} />
-          </div>
+                      <Bar
+                        width={`${(item.count / max) * 100}%`}
+                        background={item.color}
+                      />
+                    </div>
         </div>
       ))}
     </div>
@@ -602,11 +792,12 @@ function DecadeMomentum({ rows, palette, excluded = 0 }) {
           </div>
           <div className="d26-decade-track">
             {mediaKeys.map(([key, label, color]) => (
-              <i
-                key={key}
-                title={`${label}: ${fmt(row[key] || 0)}`}
-                style={{ width: `${row.total ? ((row[key] || 0) / row.total) * 100 : 0}%`, background: color }}
-              />
+              <Bar
+                              key={key}
+                              title={`${label}: ${fmt(row[key] || 0)}`}
+                              width={`${row.total ? ((row[key] || 0) / row.total) * 100 : 0}%`}
+                              background={color}
+                            />
             ))}
           </div>
         </div>
@@ -625,13 +816,24 @@ function Dashboard26({
   onBack,
   onRecommendations,
   onOpenRecord,
-  dateFormat = "DD/MM/YYYY",
-}) {
-  const palette = usePalette(variant);
-  const [filters, setFilters] = useState(ALL_FILTERS);
+    dateFormat = "DD/MM/YYYY",
+    motionAllowed = true,
+  }) {
+    const palette = usePalette(variant);
+    const prefersReducedMotion = useReducedMotion();
+    const settingsReduceMotion = useMemo(() => {
+      if (typeof window === "undefined") return false;
+      const settings = window.AV_settings || {};
+      return settings.reduce === true || settings.animations === false;
+    }, []);
+    const canAnimate = motionAllowed !== false && !prefersReducedMotion && !settingsReduceMotion;
+    const [filters, setFilters] = useState(ALL_FILTERS);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [tick, setTick] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(refreshTimer.current), []);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query), 220);
@@ -684,9 +886,13 @@ function Dashboard26({
   }, [api]);
 
   const refresh = () => {
-    if (api?.refreshDashboard) api.refreshDashboard();
-    else setTick((value) => value + 1);
-  };
+      if (refreshing) return;
+      setRefreshing(true);
+      window.clearTimeout(refreshTimer.current);
+      if (api?.refreshDashboard) api.refreshDashboard();
+      else setTick((value) => value + 1);
+      refreshTimer.current = window.setTimeout(() => setRefreshing(false), 700);
+    };
 
   const updateFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
   const resetFilters = () => {
@@ -983,7 +1189,7 @@ function Dashboard26({
   );
 
   return (
-    <div className={`d26-app d26-app--${variant}`} data-variant={variant}>
+    <div className={`d26-app d26-app--${variant}`} data-variant={variant} data-motion={canAnimate ? "on" : "off"}>
       <header className="d26-header">
         <div className="d26-brand">
           <div className="d26-logo">◈</div>
@@ -1025,11 +1231,13 @@ function Dashboard26({
               aria-label="Search dashboard"
             />
           </label>
-          <button type="button" className="d26-btn" onClick={refresh}>Refresh</button>
+          <button type="button" className={`d26-btn ${refreshing ? "is-refreshing" : ""}`} onClick={refresh}>
+            {refreshing ? "Refreshing…" : "Refresh"}
+          </button>
           {onBack && <button type="button" className="d26-btn" onClick={onBack}>← Library</button>}
           {onRecommendations && <button type="button" className="d26-btn d26-btn--go" onClick={onRecommendations}>Recommendations</button>}
         </div>
-        <div className="d26-sync">
+        <div className={`d26-sync ${loading ? "is-updating" : ""}`}>
           {data ? `Updated ${new Date(data.updatedAt).toLocaleTimeString()}` : "Waiting for bridge"}
           <span className="d26-sync-dot" />
           {loading ? "Updating…" : "Synced from library"}
@@ -1094,18 +1302,21 @@ function Dashboard26({
             <span>Watch hours use stored anime durations; print reading time is not tracked.</span>
           </div>
           <div className="d26-kpis">
-            <KpiCard label="Total Entries" value={fmt(kpis.total)} note={`${fmt(kpis.categoryTotals?.anime || 0)} anime · ${fmt(kpis.categoryTotals?.manga || 0)} manga · ${fmt(kpis.categoryTotals?.manhwa || 0)} manhwa · ${fmt(kpis.categoryTotals?.manhua || 0)} manhua`} tone="violet" icon="▤" />
-            <KpiCard label="Episodes Watched" value={fmt(kpis.episodes?.[0])} note={`of ${fmt(kpis.episodes?.[1])} total`} tone="cyan" icon="▶" />
-            <KpiCard label="Chapters Read" value={fmt(kpis.chapters?.[0])} note={`of ${fmt(kpis.chapters?.[1])} total`} tone="emerald" icon="▤" />
-            <KpiCard
-              label="Watch Hours"
-              value={watchHours?.hours == null ? "—" : `${fmt(watchHours.hours, 1)}h`}
-              note={watchHours?.hours == null ? "No anime duration metadata" : `${fmt(watchHours.tracked)} anime with duration`}
-              tone="amber"
-              icon="◷"
-            />
-            <KpiCard label="Avg Progress" value={kpis.progressPercent == null ? "—" : `${fmt(kpis.progressPercent, 1)}%`} note={`${fmt(kpis.completed)} completed · ${fmt(kpis.inProgress)} in progress`} tone="indigo" icon="✓" />
-            <KpiCard label="Favorites" value={fmt(kpis.favorites)} note={`${fmt(kpis.tiered)} tiered · ${fmt(kpis.uniqueGenres)} genres`} tone="rose" icon="♥" />
+            <KpiCard label="Total Entries" value={fmt(kpis.total)} animatedValue={kpis.total} format={fmt} enabled={canAnimate} note={`${fmt(kpis.categoryTotals?.anime || 0)} anime · ${fmt(kpis.categoryTotals?.manga || 0)} manga · ${fmt(kpis.categoryTotals?.manhwa || 0)} manhwa · ${fmt(kpis.categoryTotals?.manhua || 0)} manhua`} tone="violet" icon="▤" />
+                        <KpiCard label="Episodes Watched" value={fmt(kpis.episodes?.[0])} animatedValue={kpis.episodes?.[0]} format={fmt} enabled={canAnimate} note={`of ${fmt(kpis.episodes?.[1])} total`} tone="cyan" icon="▶" />
+                        <KpiCard label="Chapters Read" value={fmt(kpis.chapters?.[0])} animatedValue={kpis.chapters?.[0]} format={fmt} enabled={canAnimate} note={`of ${fmt(kpis.chapters?.[1])} total`} tone="emerald" icon="▤" />
+                        <KpiCard
+                          label="Watch Hours"
+                          value={watchHours?.hours == null ? "—" : `${fmt(watchHours.hours, 1)}h`}
+                          animatedValue={watchHours?.hours}
+                          format={(value) => `${fmt(value, 1)}h`}
+                          enabled={canAnimate}
+                          note={watchHours?.hours == null ? "No anime duration metadata" : `${fmt(watchHours.tracked)} anime with duration`}
+                          tone="amber"
+                          icon="◷"
+                        />
+                        <KpiCard label="Avg Progress" value={kpis.progressPercent == null ? "—" : `${fmt(kpis.progressPercent, 1)}%`} animatedValue={kpis.progressPercent} format={(value) => `${fmt(value, 1)}%`} enabled={canAnimate} note={`${fmt(kpis.completed)} completed · ${fmt(kpis.inProgress)} in progress`} tone="indigo" icon="✓" />
+                        <KpiCard label="Favorites" value={fmt(kpis.favorites)} animatedValue={kpis.favorites} format={fmt} enabled={canAnimate} note={`${fmt(kpis.tiered)} tiered · ${fmt(kpis.uniqueGenres)} genres`} tone="rose" icon="♥" />
           </div>
 
           <div className="d26-toptitles">
@@ -1205,19 +1416,25 @@ function Dashboard26({
                   </thead>
                   <tbody>
                     {MEDIA_ORDER.map((media) => {
-                      const row = matrix[media] || {};
-                      const rowTotal = STATUS_ORDER.reduce((sum, status) => sum + (row[status] || 0), 0);
-                      return (
+                                          const row = matrix[media] || {};
+                                          const mediaIndex = MEDIA_ORDER.indexOf(media);
+                                          const rowTotal = STATUS_ORDER.reduce((sum, status) => sum + (row[status] || 0), 0);
+                                          return (
                         <tr key={media}>
                           <th className="d26-heatmap-media">{media}</th>
                           {STATUS_ORDER.map((status) => {
-                            const value = row[status] || 0;
-                            const intensity = Math.min(1, value / Math.max(1, ...MEDIA_ORDER.map((key) => Object.values(matrix[key] || {}).reduce((sum, item) => sum + (item || 0), 0))));
-                            return (
+                                                      const value = row[status] || 0;
+                                                      const intensity = Math.min(1, value / Math.max(1, ...MEDIA_ORDER.map((key) => Object.values(matrix[key] || {}).reduce((sum, item) => sum + (item || 0), 0))));
+                                                      const statusIndex = STATUS_ORDER.indexOf(status);
+                                                      return (
                               <td
                                 key={status}
                                 className="d26-heatmap-cell"
-                                style={{ background: `rgba(139, 92, 246, ${0.08 + intensity * 0.72})`, color: intensity > 0.55 ? "#fff" : palette.text }}
+                                style={{
+                                  background: `rgba(139, 92, 246, ${0.08 + intensity * 0.72})`,
+                                  color: intensity > 0.55 ? "#fff" : palette.text,
+                                  "--cell-delay": `${Math.min(mediaIndex * 8 + statusIndex * 6, 220)}ms`,
+                                }}
                                 title={`${media} · ${STATUS_LABELS[status]}: ${value}`}
                               >
                                 {value}
@@ -1322,7 +1539,7 @@ function Dashboard26({
             </Widget>
 
             <Widget index={21} title="Genre Co-Occurrence Network Constellation" subtitle="Pairwise genre co-occurrence; hover a node to isolate its synapses." className="span-5">
-              {constellations.length ? <Constellation edges={constellations} genres={genres} palette={palette} /> : <Unavailable>No genre co-occurrence data for the current selection.</Unavailable>}
+              {constellations.length ? <Constellation edges={constellations} genres={genres} palette={palette} motionAllowed={canAnimate} /> : <Unavailable>No genre co-occurrence data for the current selection.</Unavailable>}
             </Widget>
 
             <Widget index={22} title="Otaku Taste DNA & Pacing Radar Fingerprint" subtitle="Six derived ratios from the filtered collection; not a measured score." className="span-3">

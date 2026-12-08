@@ -217,6 +217,7 @@ class LibraryBridge(QObject):
     """Fast cached reads plus UI actions routed back to MainWindow."""
     libraryChanged = Signal(str)
     tierEvolutionRequested = Signal(str)
+    detailRequested = Signal(str)
     dashboardChanged = Signal()
     languageChanged = Signal(str)
     selectionChanged = Signal(int)
@@ -558,6 +559,12 @@ class LibraryBridge(QObject):
         if record is not None:
             self._owner._on_details(record)
 
+    @Slot(str)
+    def editRecord(self, record_key: str) -> None:
+        record = self._records.get(record_key)
+        if record is not None:
+            self._owner._on_edit(record)
+
     @Slot()
     def openRecommendations(self) -> None:
         self._owner._show_recommendations()
@@ -599,7 +606,7 @@ class LibraryBridge(QObject):
             return
         action_name = action.data()
         if action_name == "details":
-            self._owner._on_details(record)
+            self.detailRequested.emit(record.id)
         elif action_name == "edit":
             self._owner._on_edit(record)
         elif action_name == "refresh":
@@ -699,7 +706,7 @@ class AnimeWebView(QWebEngineView):
         "getLanguage",
         "getSelectedCount", "getRetryAvailable", "setMenuOpen", "menuAction",
         "getSelectedIds", "getSelectionMode", "setSelectedMany", "clearSelected",
-        "openRecord", "openRecommendations", "showMenu", "setSelected",
+        "openRecord", "editRecord", "openRecommendations", "showMenu", "setSelected",
         "setSelectionMode", "update_poster", "replace_library", "libraryChanged",
         "dashboardChanged", "selectionChanged", "selectionModeChanged",
         "categoryChanged", "retryAvailableChanged",
@@ -743,6 +750,12 @@ class AnimeWebView(QWebEngineView):
             self.page().setBackgroundColor(QColor(0, 0, 0, 0))
             self.setStyleSheet("background: transparent;")
         self.setUrl(url)
+        from PySide6.QtWebEngineCore import QWebEngineScript
+        js_error = QWebEngineScript()
+        js_error.setSourceUrl(QUrl.fromLocalFile(str(Path(__file__).parent / "web" / "js-error.js")))
+        js_error.setInjectionPoint(QWebEngineScript.DocumentCreation)
+        js_error.setRunsOnSubFrames(False)
+        self.page().scripts().insert(js_error)
 
     def _log_frontend_load_result(self, loaded: bool) -> None:
         if self._surface != "library":

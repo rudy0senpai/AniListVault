@@ -246,7 +246,7 @@ button { font: inherit; }
 
 /* Poster clipping window: all foil/reflection remains inside the artwork. */
 .av-card .av-poster-wrap {
-  position:relative; isolation:isolate; z-index:3;
+  position:relative; isolation:isolate; z-index:4;
   display:block; flex:0 0 auto; width:100%; aspect-ratio:2/3;
   overflow:hidden; border-radius:22px;
   background:linear-gradient(155deg,#263a68,#221c3d 58%,#102d45);
@@ -261,7 +261,7 @@ button { font: inherit; }
   width:100%; height:100%; font-size:3rem;
 }
 .av-poster-holo {
-  position:absolute; inset:0; z-index:2; display:block; overflow:hidden;
+  position:absolute; inset:0; z-index:1; display:block; overflow:hidden;
   border-radius:inherit; pointer-events:none;
   opacity:var(--rarity-foil-idle,.16); mix-blend-mode:screen;
   background:
@@ -290,6 +290,12 @@ button { font: inherit; }
 }
 .av-rarity-finish--matte .av-poster-holo {
   background:linear-gradient(118deg,transparent 20%,rgba(var(--rarity-rgb),.16) 50%,transparent 78%);
+}
+.av-rarity-finish--ss .av-poster-holo {
+  background:conic-gradient(from 52deg at var(--poster-mx,50%) var(--poster-my,42%),
+    rgba(var(--rarity-rgb),.30),rgba(var(--rarity-secondary-rgb),.32),rgba(var(--rarity-tertiary-rgb),.26),
+    rgba(var(--rarity-rgb),.30)),
+    radial-gradient(120px circle at var(--poster-mx,50%) var(--poster-my,42%),rgba(255,255,255,.34),transparent 68%);
 }
 .av-card--holo .av-poster-wrap:hover .av-poster-holo,
 .av-card--holo .av-poster-wrap:focus-within .av-poster-holo {
@@ -340,7 +346,7 @@ button { font: inherit; }
 
 /* Recommendation-style content hierarchy: title, metadata, synopsis, genres, progress, status, action. */
 .av-card .av-body {
-  position:relative; z-index:4; display:flex; flex:1 1 auto; min-width:0;
+  position:relative; z-index:5; display:flex; flex:1 1 auto; min-width:0;
   flex-direction:column; justify-content:flex-start; gap:8px; padding:2px 3px 0;
 }
 .av-card .av-title-row { display:flex; align-items:flex-start; min-width:0; }

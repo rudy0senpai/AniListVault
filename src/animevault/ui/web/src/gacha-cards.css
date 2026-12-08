@@ -501,7 +501,6 @@
 }
 
 /* ---- card action overlays (preserved AnimeVault actions) ---- */
-.gvc-card-inspect,
 .gvc-card-menu,
 .gvc-card-select {
   position: absolute;
@@ -509,31 +508,48 @@
   cursor: pointer;
 }
 
-.gvc-card-inspect {
+.gvc-card-actions {
+  position: absolute;
   right: 8px;
   bottom: 7px;
-  padding: 3px 8px;
-  border: 1px solid var(--c1);
-  border-radius: 5px;
-  background: rgba(7, 10, 24, .84);
+  z-index: 40;
+  display: flex;
+  gap: 4px;
+  pointer-events: auto;
+}
+
+.gvc-card-open,
+.gvc-card-edit {
+  position: relative;
+  z-index: 41;
+  width: 26px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, .35);
+  border-radius: 6px;
+  background: rgba(5, 10, 24, .84);
   color: #f4f6fb;
-  font: 700 10px / 1.1 "Barlow Condensed", "Bahnschrift", sans-serif;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  opacity: 0;
-  transform: translateY(3px);
-  transition: opacity .18s, transform .18s, background .18s;
-}
-
-.gvc-card:hover .gvc-card-inspect,
-.gvc-card:focus-within .gvc-card-inspect {
   opacity: 1;
-  transform: none;
+  pointer-events: auto;
 }
 
-.gvc-card-inspect:hover {
+.gvc-card-open svg,
+.gvc-card-edit svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.gvc-card-open:hover,
+.gvc-card-edit:hover {
   background: rgba(20, 28, 58, .96);
-  color: var(--c1);
+  color: var(--c1, #86baff);
 }
 
 .gvc-card-menu {

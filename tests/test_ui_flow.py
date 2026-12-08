@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from animevault.models.anime import Anime
@@ -32,7 +33,12 @@ class TestUIFlow:
         window = MainWindow()
         window.resize(900, 650)
         window.show()
-        self.app.processEvents()
+        # The native header is hidden in the React/web view mode; show it for
+        # this layout regression test so its nav widgets are actually laid out.
+        window._header.show()
+        for _ in range(5):
+            self.app.processEvents()
+            QTest.qWait(20)
 
         assert not hasattr(window, "_overview")
         assert not hasattr(window, "_overview_toggle")
@@ -238,3 +244,41 @@ class TestUIFlow:
 
         assert deleted_tracker == [anime_id]
         assert Anime.find_by_id(anime_id) is None
+
+
+def test_settings_button_opens_visible_dialog(migrated_database, tmp_path):
+    """The header settings button opens a visible settings dialog."""
+    from PySide6.QtCore import QEventLoop, QSettings, QTimer
+    from PySide6.QtWidgets import QApplication, QDialog, QPushButton
+
+    from animevault.ui.main_window import MainWindow
+
+    QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+    QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path))
+    QSettings("AnimeVault", "AnimeVault").clear()
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    window.resize(1200, 800)
+    window.show()
+    app.processEvents()
+
+    button = window.findChild(QPushButton, "settingsButton")
+    assert button is not None, "settings button not found"
+
+    result = {"dialog": False, "visible": False}
+    loop = QEventLoop()
+
+    def check():
+        dialog = window.findChild(QDialog, "settingsPanelDialog")
+        result["dialog"] = dialog is not None
+        result["visible"] = dialog.isVisible() if dialog is not None else False
+        if dialog is not None:
+            dialog.reject()
+        QTimer.singleShot(0, loop.quit)
+
+    QTimer.singleShot(1200, check)
+    QTimer.singleShot(0, button.click)
+    loop.exec()
+    assert result["dialog"] is True
+    assert result["visible"] is True
+    window.close()

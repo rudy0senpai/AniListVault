@@ -1,6 +1,6 @@
 const PRESENTATIONS = Object.freeze({
   SSS: Object.freeze({ rgb: "132, 218, 255", secondary: "218, 120, 255", tertiary: "255, 238, 160", badgeText: "#13283b", finish: "prismatic", foilIdle: ".30", foilHover: ".94", emblem: "\u2739" }),
-  SS:  Object.freeze({ rgb: "218, 120, 255", secondary: "255, 170, 225", tertiary: "120, 220, 255", badgeText: "#30123e", finish: "prismatic", foilIdle: ".28", foilHover: ".91", emblem: "\u2735" }),
+  SS:  Object.freeze({ rgb: "218, 120, 255", secondary: "255, 170, 225", tertiary: "120, 220, 255", badgeText: "#30123e", finish: "ss", foilIdle: ".28", foilHover: ".91", emblem: "\u2735" }),
   S:   Object.freeze({ rgb: "255, 205, 88", secondary: "255, 238, 166", tertiary: "204, 135, 42", badgeText: "#493008", finish: "foil", foilIdle: ".26", foilHover: ".88", emblem: "\u2734" }),
   A:   Object.freeze({ rgb: "174, 116, 255", secondary: "222, 183, 255", tertiary: "111, 76, 210", badgeText: "#261442", finish: "foil", foilIdle: ".23", foilHover: ".82", emblem: "\u2756" }),
   B:   Object.freeze({ rgb: "78, 218, 238", secondary: "178, 248, 255", tertiary: "45, 137, 190", badgeText: "#073746", finish: "foil", foilIdle: ".20", foilHover: ".76", emblem: "\u2727" }),

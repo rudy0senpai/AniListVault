@@ -14,6 +14,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from backend.main import create_app
+from animevault.migration import TARGET_SCHEMA_VERSION
 
 
 def _resolve_real_db():
@@ -29,7 +30,7 @@ DB_PATH = _resolve_real_db()
 def test_backend_imports_and_reads_existing_db(db_snapshot):
     """The backend must open the same DB file the app uses (no second DB)."""
     assert DB_PATH.exists(), f"expected existing user DB at {DB_PATH}"
-    assert db_snapshot["meta"].get("schema_version") == "3"
+    assert db_snapshot["meta"].get("schema_version") == str(TARGET_SCHEMA_VERSION)
 
 
 def test_health_returns_ok(client: TestClient):

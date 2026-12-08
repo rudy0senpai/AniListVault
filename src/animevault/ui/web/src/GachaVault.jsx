@@ -348,6 +348,7 @@ export default function GachaVault({
                   onOpen={() => onOpen?.(item)}
                   onSelect={() => toggleSelected(item)}
                   onMenu={() => bridge?.showMenu?.(key)}
+                  onEdit={() => bridge?.editRecord?.(key)}
                 />;
               })}</div>}
         </>}

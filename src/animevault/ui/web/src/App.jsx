@@ -4,6 +4,8 @@ import Dashboard from "./Dashboard.jsx";
 import GachaVault from "./GachaVault.jsx";
 import { isRtlLocale, useLocalization } from "./localization";
 import GachaDetail from "./GachaDetail.jsx";
+import BubbleDetail from "./BubbleDetail.jsx";
+import { localizedStatus, Pills } from "./DetailPrimitives.jsx";
 import {
   rarityClass,
   rarityEffectClass,
@@ -18,87 +20,73 @@ const DEFAULT_CARD_EFFECTS = {
   sound: false,
 };
 
-const statusClass = (status = "") => {
-  const s = status.toLowerCase();
-  if (s.includes("complete")) return "pill--completed";
-  if (s.includes("reread")) return "pill--rereading";
-  if (s.includes("plan")) return "pill--planning";
-  if (s.includes("watch") || s.includes("read")) return "pill--watching";
-  if (s.includes("hold") || s.includes("pause")) return "pill--paused";
-  if (s.includes("drop")) return "pill--dropped";
-  return "pill--paused";
-};
-const tierClass = (tier = "") => {
-  const t = tier.trim().toUpperCase();
-  return ["SSS", "SS", "S", "A", "B", "C", "D", "E", "F"].includes(t) ? `pill--tier-${t}` : "";
-};
 const safeText = (value) => value === undefined || value === null ? "" : String(value);
 
-function localizedStatus(status, t) {
-  const key = String(status || "").trim().toLowerCase().replaceAll("_", " ");
-  const labels = {
-    "plan to watch": "Plan to Watch", "plan to read": "Plan to Read",
-    watching: "Watching", reading: "Reading", completed: "Completed",
-    "on hold": "On Hold", hold: "On Hold", dropped: "Dropped",
-    rewatching: "Rewatching", rereading: "Rereading",
-  };
-  return t(labels[key] || status);
-}
-
-function Pills({ item, t }) {
-  return <div className="av-pills">
-    {item.status && <span className={`pill ${statusClass(item.status)}`}>{localizedStatus(item.status, t)}</span>}
-    {item.tier && <span
-      className={`pill pill--tier av-tier-badge ${tierClass(item.tier)} ${rarityClass(item.tier)} ${rarityEffectClass(item.tier)}`}
-      style={rarityStyle(item.tier)}
-      aria-label={`${t("Tier")} ${item.tier}`}
-    >
-      <span className="av-tier-emblem" aria-hidden="true">{rarityEmblem(item.tier)}</span>
-      <span className="av-tier-label">{item.tier}</span>
-    </span>}
-    {item.favorite && <span className="pill pill--fav">★ {t("Favorite")}</span>}
-  </div>;
-}
-
 function useSpecular(tilt = false) {
-  return {
-    onPointerMove(e) {
-      if (e.pointerType === "touch") return;
-      const el = e.currentTarget;
-      const cardRect = el.getBoundingClientRect();
-      const poster = el.querySelector(".av-poster-wrap");
-      if (poster) {
-        const posterRect = poster.getBoundingClientRect();
-        const overPoster = e.clientX >= posterRect.left && e.clientX <= posterRect.right &&
-          e.clientY >= posterRect.top && e.clientY <= posterRect.bottom &&
-          posterRect.width > 0 && posterRect.height > 0;
-        if (overPoster) {
-          const x = ((e.clientX - posterRect.left) / posterRect.width) * 100;
-          const y = ((e.clientY - posterRect.top) / posterRect.height) * 100;
-          poster.style.setProperty("--poster-mx", `${x.toFixed(2)}%`);
-          poster.style.setProperty("--poster-my", `${y.toFixed(2)}%`);
-        } else {
-          poster.style.removeProperty("--poster-mx");
-          poster.style.removeProperty("--poster-my");
-        }
-      }
-      if (tilt && cardRect.width && cardRect.height) {
-        const px = (e.clientX - cardRect.left) / cardRect.width - 0.5;
-        const py = (e.clientY - cardRect.top) / cardRect.height - 0.5;
-        el.style.setProperty("--px", px.toFixed(3));
-        el.style.setProperty("--py", py.toFixed(3));
-        el.style.setProperty("--rx", `${(-py * 7).toFixed(2)}deg`);
-        el.style.setProperty("--ry", `${(px * 9).toFixed(2)}deg`);
-      }
-    },
-    onPointerLeave(e) {
-      const el = e.currentTarget;
-      const poster = el.querySelector(".av-poster-wrap");
-      if (poster) {
+  const frameRef = useRef(0);
+  const latestRef = useRef(null);
+
+  useEffect(() => () => {
+    if (frameRef.current) cancelAnimationFrame(frameRef.current);
+    frameRef.current = 0;
+  }, []);
+
+  const apply = (el, x, y) => {
+    const cardRect = el.getBoundingClientRect();
+    const poster = el.querySelector(".av-poster-wrap");
+    if (poster) {
+      const posterRect = poster.getBoundingClientRect();
+      const overPoster = x >= posterRect.left && x <= posterRect.right &&
+        y >= posterRect.top && y <= posterRect.bottom &&
+        posterRect.width > 0 && posterRect.height > 0;
+      if (overPoster) {
+        const px = ((x - posterRect.left) / posterRect.width) * 100;
+        const py = ((y - posterRect.top) / posterRect.height) * 100;
+        poster.style.setProperty("--poster-mx", `${px.toFixed(2)}%`);
+        poster.style.setProperty("--poster-my", `${py.toFixed(2)}%`);
+      } else {
         poster.style.removeProperty("--poster-mx");
         poster.style.removeProperty("--poster-my");
       }
-      ["--px", "--py", "--rx", "--ry"].forEach((key) => el.style.removeProperty(key));
+    }
+    if (tilt && cardRect.width && cardRect.height) {
+      const px = (x - cardRect.left) / cardRect.width - 0.5;
+      const py = (y - cardRect.top) / cardRect.height - 0.5;
+      el.style.setProperty("--px", px.toFixed(3));
+      el.style.setProperty("--py", py.toFixed(3));
+      el.style.setProperty("--rx", `${(-py * 7).toFixed(2)}deg`);
+      el.style.setProperty("--ry", `${(px * 9).toFixed(2)}deg`);
+    }
+  };
+
+  const clear = (el) => {
+    const poster = el.querySelector(".av-poster-wrap");
+    if (poster) {
+      poster.style.removeProperty("--poster-mx");
+      poster.style.removeProperty("--poster-my");
+    }
+    ["--px", "--py", "--rx", "--ry"].forEach((key) => el.style.removeProperty(key));
+  };
+
+  return {
+    onPointerMove(e) {
+      if (e.pointerType === "touch") return;
+      latestRef.current = { el: e.currentTarget, x: e.clientX, y: e.clientY };
+      if (frameRef.current) return;
+      frameRef.current = requestAnimationFrame(() => {
+        frameRef.current = 0;
+        const latest = latestRef.current;
+        if (!latest) return;
+        apply(latest.el, latest.x, latest.y);
+      });
+    },
+    onPointerLeave(e) {
+      if (frameRef.current) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = 0;
+      }
+      latestRef.current = null;
+      clear(e.currentTarget);
     },
   };
 }function Card({ item, bridge, onOpen, selectionMode, selected, onSelected, showProgress, t,
@@ -304,37 +292,6 @@ function TierEvolution({ event, onClose, t }) {
   </section>;
 }
 
-function Section({ title, rows, t }) {
-  const visible = rows.filter(([, v]) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length));
-  if (!visible.length) return null;
-  const displayValue = (key, value) => {
-    if (key === "Status") return localizedStatus(value, t);
-    if (key === "Favorite") return t(String(value));
-    return Array.isArray(value) ? value.join(", ") : String(value);
-  };
-  return <section className="av-section"><h3>{t(title)}</h3><dl>{visible.map(([key, value]) => <div className="av-row" key={key}><dt>{t(key)}</dt><dd>{displayValue(key, value)}</dd></div>)}</dl></section>;
-}
-function Detail({ item, onClose, t }) {
-  useEffect(() => {
-    const key = (e) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", key); const old = document.body.style.overflow; document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", key); document.body.style.overflow = old; };
-  }, [onClose]);
-  const lit = item.mediaType !== "anime";
-  const unit = item.unit === "chapters" ? t("chapters") : t("episodes");
-  return <div className="av-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-    <div className="glass av-modal" role="dialog" aria-modal="true" aria-label={item.title}>
-    <header className="av-modal-bar"><span>{item.title}</span><button className="av-close" onClick={onClose} aria-label={t("Close")}>✕</button></header>
-      <div className="av-hero">{item.cover ? <img className="av-poster" src={item.cover} alt="" /> : <div className="av-poster av-placeholder">✧</div>}
-        <div><h2>{item.title}</h2>{item.nativeTitle && item.nativeTitle !== item.title && <p className="av-native">{item.nativeTitle}</p>}
-        <Pills item={item} t={t} />{item.synopsis && <p className="av-synopsis">{item.synopsis}</p>}</div></div>
-    <Section title="Personal" t={t} rows={[["Tier", item.tier], ["Status", item.status], ["Progress", `${item.progress || 0} / ${item.total ?? "?"} ${unit}`], [lit ? "Rereads" : "Rewatches", item.rewatches], ["Favorite", item.favorite ? "Yes" : "No"]]} />
-    <Section title="Metadata" t={t} rows={[["Type", item.type], [lit ? "Chapters" : "Episodes", item.total], ["Volumes", item.volumes], ["Duration", item.duration ? `${item.duration} ${t("min")}` : null], ["Season", item.season], ["Year", item.year], ["Aired / Published", item.aired], ["Genres", item.genres], [lit ? "Authors" : "Studios", lit ? item.authors : item.studios], ["Serialization", item.serialization]]} />
-    <Section title="Provider IDs" t={t} rows={[["AniList", item.anilistId], ["MAL / Jikan", item.malId], ["Source", item.source], ["Fetched", item.fetchedAt]]} />
-    </div>
-  </div>;
-}
-
 export default function App() {
   const { items, bridge, ready } = useBridgeLibrary();
   const [preferences, setPreferences] = useState(() => ({ view: "Grid", progress: true, confirmDelete: true, autoComplete: false, ...(window.AV_settings?.library || {}) }));
@@ -387,6 +344,16 @@ export default function App() {
       bridge.selectionModeChanged?.disconnect?.(syncSelectionMode);
     };
   }, [bridge]);
+  useEffect(() => {
+    if (!bridge?.detailRequested?.connect) return undefined;
+    const handleDetailRequest = (raw) => {
+      const id = String(raw || "");
+      const item = items.find((entry) => entry.id === id);
+      if (item) setOpen(item);
+    };
+    bridge.detailRequested.connect(handleDetailRequest);
+    return () => bridge.detailRequested.disconnect?.(handleDetailRequest);
+  }, [bridge, items]);
   useEffect(() => {
     const showDashboard = () => setPage("dashboard");
     const showLibrary = () => setPage("library");
@@ -501,9 +468,14 @@ export default function App() {
 
   if (page === "dashboard") return <>
     <Dashboard api={bridge} t={t} dateFormat={dateFormat} locale={language}
-      onBack={() => setPage("library")}
-      onRecommendations={() => bridge?.openRecommendations()}
-      onOpenRecord={(id) => bridge?.openRecord(String(id))} />
+          onBack={() => setPage("library")}
+          onRecommendations={() => bridge?.openRecommendations()}
+          onOpenRecord={(id) => {
+            const item = items.find((entry) => entry.id === String(id));
+            if (item) setOpen(item);
+          }}
+          motionAllowed={motionAllowed} />
+    {open && <BubbleDetail item={open} onClose={onClose} t={t} bridge={bridge} />}
     {tierEvolution && <TierEvolution event={tierEvolution} onClose={dismissTierEvolution} t={t} />}
   </>;
   return <main className="av-app" dir={rtl ? "rtl" : "ltr"}>
@@ -520,7 +492,7 @@ export default function App() {
       <button className="select-button" onClick={() => bridge?.menuAction("delete_selected")} disabled={!selected.size}>{t("Delete Selected")}</button>
       <button className="select-button" onClick={toggleSelectionMode}>{t("Cancel Selection")}</button>
     </div>}
-    {open && <Detail item={open} onClose={onClose} t={t} />}
+    {open && <BubbleDetail item={open} onClose={onClose} t={t} bridge={bridge} />}
     {tierEvolution && <TierEvolution event={tierEvolution} onClose={dismissTierEvolution} t={t} />}
   </main>;
 }

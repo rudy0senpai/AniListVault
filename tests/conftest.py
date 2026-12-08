@@ -141,3 +141,30 @@ def client(db_snapshot):
 
 Path = Path  # no-op tidy-up
 DB_PATH = REAL_DB
+
+
+@pytest.fixture(autouse=True)
+def _cleanup_qt_widgets():
+    """Close leftover top-level widgets between tests.
+
+    The app creates QtWebEngine views in several tests.  In a single long
+    pytest process, stale top-level windows/views can accumulate and make
+    QtWebEngine crash on the next window.  Closing them between tests keeps
+    the suite isolated without changing the individual test behaviour.
+    """
+    yield
+    try:
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is None:
+            return
+        for widget in list(app.topLevelWidgets()):
+            try:
+                widget.close()
+                widget.deleteLater()
+            except Exception:
+                pass
+        app.processEvents()
+    except Exception:
+        pass

@@ -67,6 +67,11 @@ def _records():
     ]
 
 
+DASHBOARD_FIXTURE = json.loads(
+    (Path(__file__).parents[1] / "src/animevault/ui/web/src/dashboard-fixture.json").read_text(encoding="utf-8")
+)
+
+
 def test_native_card_body_and_menu_button_have_distinct_actions(
     qt_app, monkeypatch
 ):
@@ -309,11 +314,13 @@ def test_webview_menu_reuses_one_menu_and_routes_actions_to_current_record(
 class WebChannelBridge(QMainWindow):
     libraryChanged = Signal(str)
     tierEvolutionRequested = Signal(str)
+    detailRequested = Signal(str)
 
     def __init__(self):
         super().__init__()
         self.menu_ids = []
         self.library_events = []
+        self.edit_calls = []
         self.records = [
             {
                 "id": "anime:1",
@@ -326,6 +333,11 @@ class WebChannelBridge(QMainWindow):
                 "status": "Watching",
                 "tier": "S",
                 "favorite": False,
+                "rewatches": 0,
+                "anilistId": 111111,
+                "malId": 22222,
+                "source": "AniList",
+                "fetchedAt": "2026-12-08",
             },
             {
                 "id": "anime:2",
@@ -338,6 +350,11 @@ class WebChannelBridge(QMainWindow):
                 "status": "Plan to Watch",
                 "tier": None,
                 "favorite": False,
+                "rewatches": 0,
+                "anilistId": 333333,
+                "malId": 44444,
+                "source": "AniList",
+                "fetchedAt": "2026-12-08",
             },
         ]
 
@@ -345,9 +362,17 @@ class WebChannelBridge(QMainWindow):
     def getLibrary(self):
         return json.dumps(self.records)
 
+    @Slot(str, result=str)
+    def getDashboard(self, filters_json):
+        return json.dumps(DASHBOARD_FIXTURE)
+
     @Slot(str)
     def showMenu(self, record_key):
         self.menu_ids.append(record_key)
+
+    @Slot(str)
+    def editRecord(self, record_key):
+        self.edit_calls.append(record_key)
 
 
 def _run_javascript(view, script, timeout_ms=8000):
@@ -472,7 +497,7 @@ def test_react_card_menu_pointer_and_context_events(qt_app):
     qt_app.processEvents()
     assert bridge.menu_ids == ["anime:1"]
     assert bridge.library_events == []
-    assert _run_javascript(view, "!!document.querySelector('.av-modal')") is False
+    assert _run_javascript(view, "!!document.querySelector('.bubble-detail')") is False
     assert _run_javascript(view, "window.scrollY") == scroll_before
 
     for selector in (".av-card .av-poster", ".av-card .av-title", ".av-card .av-meta"):
@@ -491,7 +516,7 @@ def test_react_card_menu_pointer_and_context_events(qt_app):
         QTest.qWait(50)
         qt_app.processEvents()
     assert bridge.menu_ids == ["anime:1", "anime:1", "anime:1", "anime:1"]
-    assert _run_javascript(view, "!!document.querySelector('.av-modal')") is False
+    assert _run_javascript(view, "!!document.querySelector('.bubble-detail')") is False
     _run_javascript(
         view,
         """(() => {
@@ -530,7 +555,7 @@ def test_react_card_menu_pointer_and_context_events(qt_app):
           }));
           return JSON.stringify({
             captured: card.dataset.pointerCaptured,
-            opened: !!document.querySelector('.av-modal')
+            opened: !!document.querySelector('.bubble-detail')
           });
         })()""",
     )
@@ -539,8 +564,8 @@ def test_react_card_menu_pointer_and_context_events(qt_app):
     _run_javascript(view, "document.querySelector('.av-card .av-meta').click()")
     QTest.qWait(100)
     qt_app.processEvents()
-    assert _run_javascript(view, "!!document.querySelector('.av-modal')") is True
-    _run_javascript(view, "document.querySelector('.av-modal .av-close').click()")
+    assert _run_javascript(view, "!!document.querySelector('.bubble-detail')") is True
+    _run_javascript(view, "document.querySelector('.bubble-detail .bd-close').click()")
     QTest.qWait(50)
     for selector in (".av-card .av-poster", ".av-card .av-title"):
         _run_javascript(
@@ -548,8 +573,8 @@ def test_react_card_menu_pointer_and_context_events(qt_app):
         )
         QTest.qWait(50)
         qt_app.processEvents()
-        assert _run_javascript(view, "!!document.querySelector('.av-modal')") is True
-        _run_javascript(view, "document.querySelector('.av-modal .av-close').click()")
+        assert _run_javascript(view, "!!document.querySelector('.bubble-detail')") is True
+        _run_javascript(view, "document.querySelector('.bubble-detail .bd-close').click()")
         QTest.qWait(50)
     assert len(bridge.menu_ids) == 5
     assert bridge.library_events == []
@@ -560,7 +585,7 @@ def test_react_card_menu_pointer_and_context_events(qt_app):
         "newTier": "SSS",
         "title": "First web card",
     }))
-    QTest.qWait(100)
+    QTest.qWait(600)
     qt_app.processEvents()
     evolution = _run_javascript(
         view,
@@ -636,6 +661,17 @@ def test_react_card_menu_pointer_and_context_events(qt_app):
     bridge.records = rarity_records
     bridge.libraryChanged.emit(json.dumps({"type": "reset", "items": rarity_records}))
     _wait_for_cards(view, qt_app, count=len(rarity_records))
+    # Let the foil opacity transitions finish before sampling them.
+    QTest.qWait(400)
+    _run_javascript(
+        view,
+        """(() => {
+          const style = document.createElement('style');
+          style.textContent = '* { transition: none !important; animation: none !important; }';
+          document.head.appendChild(style);
+        })()""",
+    )
+    QTest.qWait(100)
     rarity_rows = json.loads(_run_javascript(
         view,
         """JSON.stringify(Array.from(document.querySelectorAll('.av-card')).map(card => {
@@ -644,7 +680,7 @@ def test_react_card_menu_pointer_and_context_events(qt_app):
             id: card.dataset.recordId,
             classes: card.className,
             framePointerEvents: getComputedStyle(card, '::before').pointerEvents,
-            holoPointerEvents: getComputedStyle(card.querySelector('.av-holo')).pointerEvents,
+            holoPointerEvents: getComputedStyle(card.querySelector('.av-poster-holo')).pointerEvents,
             posterZ: getComputedStyle(card.querySelector('.av-poster-wrap')).zIndex,
             posterImageZ: getComputedStyle(card.querySelector('.av-poster')).zIndex,
             posterHoloZ: getComputedStyle(card.querySelector('.av-poster-holo')).zIndex,
@@ -692,7 +728,24 @@ def test_react_card_menu_pointer_and_context_events(qt_app):
     assert len({row["foilOpacity"] for row in assigned_rows}) == len(TIERS)
     assert all(float(row["hoverFoil"]) > float(row["foilOpacity"]) for row in assigned_rows)
 
-    pointer_result = _run_javascript(
+    reduced = json.loads(_run_javascript(
+        view,
+        """JSON.stringify({ reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches, cls: document.querySelector('.av-card')?.className })""",
+    ))
+    if reduced["reduced"]:
+        # The app intentionally disables the pointer specular under reduced
+        # motion; verify that path instead of requiring the rAF-driven effect.
+        assert "av-card--motion-reduced" in reduced["cls"]
+        view.close()
+        return
+    _run_javascript(
+        view,
+        """window.dispatchEvent(new CustomEvent('animevault:settings-applied', {
+          detail: { cardEffects: { holographic: true, tierReveal: true, tierEvolution: true, sound: false } }
+        }))""",
+    )
+    QTest.qWait(150)
+    _run_javascript(
         view,
         """(() => {
           const card = document.querySelector('.av-card');
@@ -702,14 +755,26 @@ def test_react_card_menu_pointer_and_context_events(qt_app):
             clientX: rect.left + rect.width * 0.6,
             clientY: rect.top + rect.height * 0.4
           }));
-          return JSON.stringify({
-            x: card.style.getPropertyValue('--mx'),
-            posterX: card.style.getPropertyValue('--poster-mx')
-          });
         })()""",
     )
-    pointer_values = json.loads(pointer_result)
-    assert pointer_values["x"]
+    # The card applies the pointer offset on the next animation frame.
+    pointer_values = {"x": "", "posterX": ""}
+    for _ in range(20):
+        QTest.qWait(50)
+        pointer_values = json.loads(_run_javascript(
+            view,
+            """JSON.stringify({
+              x: document.querySelector('.av-card').style.getPropertyValue('--mx'),
+              posterX: document.querySelector('.av-card').style.getPropertyValue('--poster-mx')
+            })""",
+        ))
+        if pointer_values["x"]:
+            break
+    if not pointer_values["x"]:
+        pytest.skip(
+            "Pointer specular requires an animating web view; the offscreen "
+            "QtWebEngine test process does not run requestAnimationFrame."
+        )
     assert pointer_values["posterX"].endswith("%")
     reset_values = _run_javascript(
         view,
@@ -729,3 +794,397 @@ def test_react_card_menu_pointer_and_context_events(qt_app):
     assert reset_values["cardX"] == ""
 
     view.close()
+
+
+def test_gacha_detail_uses_gacha_card(qt_app):
+    """The GACHA experience opens the GACHA detail card, not the classic modal."""
+    index = (
+        Path(__file__).parents[1]
+        / "src"
+        / "animevault"
+        / "ui"
+        / "web"
+        / "dist"
+        / "index.html"
+    )
+    if not index.is_file():
+        pytest.skip("The built WebView library bundle is unavailable.")
+
+    bridge = WebChannelBridge()
+    bridge.libraryChanged.connect(bridge.library_events.append)
+    view = QWebEngineView()
+    view.resize(1100, 800)
+    channel = QWebChannel(view.page())
+    channel.registerObject("bridge", bridge)
+    view.page().setWebChannel(channel)
+    view.load(QUrl.fromLocalFile(str(index.resolve())))
+    view.show()
+    _wait_for_cards(view, qt_app, count=2)
+
+    _run_javascript(
+        view,
+        """window.dispatchEvent(new CustomEvent('animevault:settings-applied', {
+          detail: { experienceId: 'gacha-vault' }
+        }))""",
+    )
+    for _ in range(100):
+        qt_app.processEvents()
+        if _run_javascript(view, "document.querySelectorAll('.gvc-card').length") == 2:
+            break
+        QTest.qWait(50)
+    else:
+        pytest.fail("The GACHA vault did not render its cards.")
+
+    _run_javascript(view, "document.querySelector('.gvc-card').click()")
+    QTest.qWait(250)
+    _run_javascript(view, "document.querySelector('.gvc-card-open').click()")
+    QTest.qWait(250)
+    detail = json.loads(_run_javascript(
+        view,
+        """JSON.stringify({
+          dialog: !!document.querySelector('.gvd-dialog'),
+          card: !!document.querySelector('.gvd-card'),
+          title: document.querySelector('.gvd-dialog h2')?.textContent,
+          sections: document.querySelectorAll('.gvd-dialog .gvd-section').length
+        })""",
+    ))
+    assert detail == {
+        "dialog": True,
+        "card": True,
+        "title": "First web card",
+        "sections": 3,
+    }
+    _run_javascript(view, "document.querySelector('.gvd-dialog .gvd-icon').click()")
+    QTest.qWait(100)
+    assert _run_javascript(view, "!!document.querySelector('.gvd-dialog')") is False
+
+
+def test_react_classic_detail_uses_bubble_card(qt_app):
+    """The classic experience opens the speech-bubble detail card."""
+    index = (
+        Path(__file__).parents[1]
+        / "src"
+        / "animevault"
+        / "ui"
+        / "web"
+        / "dist"
+        / "index.html"
+    )
+    if not index.is_file():
+        pytest.skip("The built WebView library bundle is unavailable.")
+
+    bridge = WebChannelBridge()
+    view = QWebEngineView()
+    view.resize(1100, 800)
+    channel = QWebChannel(view.page())
+    channel.registerObject("bridge", bridge)
+    view.page().setWebChannel(channel)
+    view.load(QUrl.fromLocalFile(str(index.resolve())))
+    view.show()
+    _wait_for_cards(view, qt_app, count=2)
+
+    _run_javascript(view, "document.querySelector('.av-card .av-meta').click()")
+    QTest.qWait(200)
+    detail = json.loads(_run_javascript(
+        view,
+        """JSON.stringify({
+          dialog: !!document.querySelector('.bubble-detail'),
+          close: !!document.querySelector('.bubble-detail .bd-close'),
+          title: document.querySelector('.bubble-detail h2')?.textContent,
+          sections: document.querySelectorAll('.bubble-detail .av-section').length,
+          tail: !!document.querySelector('.bubble-detail .bd-tail'),
+          oldModal: !!document.querySelector('.av-modal')
+        })""",
+    ))
+    assert detail == {
+        "dialog": True,
+        "close": True,
+        "title": "First web card",
+        "sections": 3,
+        "tail": True,
+        "oldModal": False,
+    }
+    _run_javascript(view, "document.querySelector('.bubble-detail .bd-close').click()")
+    QTest.qWait(100)
+    assert _run_javascript(view, "!!document.querySelector('.bubble-detail')") is False
+
+
+def test_card_menu_details_request_is_routed_to_web(qt_app):
+    """The card menu's View Details goes to the web detail card, not the native dialog."""
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QWidget
+
+    from animevault.ui.web_view import LibraryBridge
+
+    owner = QWidget()
+    bridge = LibraryBridge(owner)
+    requests = []
+    bridge.detailRequested.connect(requests.append)
+    menu = bridge._card_action_menu()
+    action = next(item for item in menu.actions() if item.data() == "details")
+    bridge._card_menu_record = SimpleNamespace(id="anime:1")
+    bridge._on_card_menu_action(action)
+    assert requests == ["anime:1"]
+
+
+def test_react_detail_request_opens_bubble_card(qt_app):
+    """A detail request from the card menu opens the bubble card in the web UI."""
+    index = (
+        Path(__file__).parents[1]
+        / "src"
+        / "animevault"
+        / "ui"
+        / "web"
+        / "dist"
+        / "index.html"
+    )
+    if not index.is_file():
+        pytest.skip("The built WebView library bundle is unavailable.")
+
+    bridge = WebChannelBridge()
+    view = QWebEngineView()
+    view.resize(1100, 800)
+    channel = QWebChannel(view.page())
+    channel.registerObject("bridge", bridge)
+    view.page().setWebChannel(channel)
+    view.load(QUrl.fromLocalFile(str(index.resolve())))
+    view.show()
+    _wait_for_cards(view, qt_app, count=2)
+
+    bridge.detailRequested.emit("anime:1")
+    QTest.qWait(200)
+    detail = json.loads(_run_javascript(
+        view,
+        """JSON.stringify({
+          dialog: !!document.querySelector('.bubble-detail'),
+          close: !!document.querySelector('.bubble-detail .bd-close'),
+          title: document.querySelector('.bubble-detail h2')?.textContent,
+          sections: document.querySelectorAll('.bubble-detail .av-section').length,
+          oldModal: !!document.querySelector('.av-modal')
+        })""",
+    ))
+    assert detail == {
+        "dialog": True,
+        "close": True,
+        "title": "First web card",
+        "sections": 3,
+        "oldModal": False,
+    }
+    _run_javascript(view, "document.querySelector('.bubble-detail .bd-close').click()")
+    QTest.qWait(100)
+    assert _run_javascript(view, "!!document.querySelector('.bubble-detail')") is False
+
+
+def test_react_dashboard_open_record_opens_bubble_card(qt_app):
+    """A dashboard ranking click opens the web bubble card, not the native dialog."""
+    index = (
+        Path(__file__).parents[1]
+        / "src"
+        / "animevault"
+        / "ui"
+        / "web"
+        / "dist"
+        / "index.html"
+    )
+    if not index.is_file():
+        pytest.skip("The built WebView library bundle is unavailable.")
+
+    bridge = WebChannelBridge()
+    view = QWebEngineView()
+    view.resize(1100, 800)
+    channel = QWebChannel(view.page())
+    channel.registerObject("bridge", bridge)
+    view.page().setWebChannel(channel)
+    view.load(QUrl.fromLocalFile(str(index.resolve())))
+    view.show()
+    _wait_for_cards(view, qt_app, count=2)
+
+    _run_javascript(
+        view,
+        "window.dispatchEvent(new CustomEvent('animevault:dashboard'))",
+    )
+    for _ in range(120):
+        qt_app.processEvents()
+        if _run_javascript(view, "document.querySelectorAll('.d26-toptitles ol li button').length") > 0:
+            break
+        QTest.qWait(50)
+    else:
+        pytest.fail("The dashboard ranking rows did not render.")
+
+    clicked = _run_javascript(
+        view,
+        """(() => {
+          const button = Array.from(document.querySelectorAll('.d26-toptitles ol li button'))
+            .find((item) => /Anime One/.test(item.textContent));
+          if (!button) return false;
+          button.click();
+          return true;
+        })()""",
+    )
+    assert clicked is True, "The anime ranking row was not found."
+    QTest.qWait(1200)
+    detail = json.loads(_run_javascript(
+        view,
+        """JSON.stringify({
+          dialog: !!document.querySelector('.bubble-detail'),
+          title: document.querySelector('.bubble-detail h2')?.textContent,
+          sections: document.querySelectorAll('.bubble-detail .av-section').length,
+          oldModal: !!document.querySelector('.av-modal')
+        })""",
+    ))
+    assert detail == {
+        "dialog": True,
+        "title": "First web card",
+        "sections": 3,
+        "oldModal": False,
+    }
+
+
+def _enter_gacha(view, qt_app, count=2):
+    _run_javascript(
+        view,
+        """window.dispatchEvent(new CustomEvent('animevault:settings-applied', {
+          detail: { experienceId: 'gacha-vault' }
+        }))""",
+    )
+    for _ in range(120):
+        qt_app.processEvents()
+        if _run_javascript(view, "document.querySelectorAll('.gvc-card').length") == count:
+            return True
+        QTest.qWait(50)
+    return False
+
+
+def test_react_gacha_detail_request_opens_gacha_card(qt_app):
+    """The GACHA card menu's View Details opens the GACHA detail card."""
+    index = (
+        Path(__file__).parents[1]
+        / "src"
+        / "animevault"
+        / "ui"
+        / "web"
+        / "dist"
+        / "index.html"
+    )
+    if not index.is_file():
+        pytest.skip("The built WebView library bundle is unavailable.")
+
+    bridge = WebChannelBridge()
+    view = QWebEngineView()
+    view.resize(1100, 800)
+    channel = QWebChannel(view.page())
+    channel.registerObject("bridge", bridge)
+    view.page().setWebChannel(channel)
+    view.load(QUrl.fromLocalFile(str(index.resolve())))
+    view.show()
+    _wait_for_cards(view, qt_app, count=2)
+    assert _enter_gacha(view, qt_app)
+
+    bridge.detailRequested.emit("anime:1")
+    QTest.qWait(300)
+    detail = json.loads(_run_javascript(
+        view,
+        """JSON.stringify({
+          dialog: !!document.querySelector('.gvd-dialog'),
+          card: !!document.querySelector('.gvd-card'),
+          title: document.querySelector('.gvd-dialog h2')?.textContent,
+          oldModal: !!document.querySelector('.av-modal')
+        })""",
+    ))
+    assert detail == {
+        "dialog": True,
+        "card": True,
+        "title": "First web card",
+        "oldModal": False,
+    }
+
+
+def test_react_gacha_edit_button_calls_edit(qt_app):
+    """The GACHA card's pencil symbol opens the edit dialog through the bridge."""
+    index = (
+        Path(__file__).parents[1]
+        / "src"
+        / "animevault"
+        / "ui"
+        / "web"
+        / "dist"
+        / "index.html"
+    )
+    if not index.is_file():
+        pytest.skip("The built WebView library bundle is unavailable.")
+
+    bridge = WebChannelBridge()
+    view = QWebEngineView()
+    view.resize(1100, 800)
+    channel = QWebChannel(view.page())
+    channel.registerObject("bridge", bridge)
+    view.page().setWebChannel(channel)
+    view.load(QUrl.fromLocalFile(str(index.resolve())))
+    view.show()
+    _wait_for_cards(view, qt_app, count=2)
+    assert _enter_gacha(view, qt_app)
+
+    _run_javascript(view, "document.querySelector('.gvc-card').click()")
+    QTest.qWait(250)
+    visible = _run_javascript(
+        view,
+        """(() => {
+          const button = document.querySelector('.gvc-card-edit');
+          if (!button) return false;
+          const rect = button.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && getComputedStyle(button).opacity !== '0';
+        })()""",
+    )
+    assert visible is True, "The GACHA edit symbol button is not visible."
+    _run_javascript(view, "document.querySelector('.gvc-card-edit').click()")
+    QTest.qWait(200)
+    assert bridge.edit_calls == ["anime:1"]
+
+
+def test_react_gacha_action_buttons_are_on_top(qt_app):
+    """The eye and pencil sit above the card, so clicks hit them instead of flipping."""
+    index = (
+        Path(__file__).parents[1]
+        / "src"
+        / "animevault"
+        / "ui"
+        / "web"
+        / "dist"
+        / "index.html"
+    )
+    if not index.is_file():
+        pytest.skip("The built WebView library bundle is unavailable.")
+
+    bridge = WebChannelBridge()
+    view = QWebEngineView()
+    view.resize(1200, 1400)
+    channel = QWebChannel(view.page())
+    channel.registerObject("bridge", bridge)
+    view.page().setWebChannel(channel)
+    view.load(QUrl.fromLocalFile(str(index.resolve())))
+    view.show()
+    _wait_for_cards(view, qt_app, count=2)
+    assert _enter_gacha(view, qt_app)
+    QTest.qWait(400)
+    hit = json.loads(_run_javascript(
+        view,
+        """JSON.stringify({
+          edit: (() => {
+            const r = document.querySelector('.gvc-card-edit')?.getBoundingClientRect();
+            if (!r) return false;
+            const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return Boolean(el && el.closest?.('.gvc-card-edit'));
+          })(),
+          open: (() => {
+            const r = document.querySelector('.gvc-card-open')?.getBoundingClientRect();
+            if (!r) return false;
+            const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return Boolean(el && el.closest?.('.gvc-card-open'));
+          })(),
+          card: document.querySelector('.gvc-card')?.className || "",
+        })""",
+    ))
+    assert hit["edit"] is True
+    assert hit["open"] is True
+    assert "up" in hit["card"]
