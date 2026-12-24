@@ -6,24 +6,6 @@
 
 [Repository](https://github.com/rudy0senpai/AniListVault) · [Releases](https://github.com/rudy0senpai/AniListVault/releases)
 
-## Screenshots
-
-### Library and appearance
-
-| Anime library · Anime Neon | Anime library · Light |
-| --- | --- |
-| <img src="docs/screenshots/theme-anime-neon.png" width="320" alt="AnimeVault anime library in the Anime Neon theme"> | <img src="docs/screenshots/theme-light.png" width="320" alt="AnimeVault anime library in a light theme"> |
-
-The screenshots below show the Appearance & Theme dialogue and additional library palettes.
-
-### Theme gallery
-
-| Theme | Preview | Theme | Preview |
-| --- | --- | --- | --- |
-| Sakura Light | <img src="docs/screenshots/theme-sakura-light.png" width="320" alt="Sakura Light theme settings"> | Cyber Anime | <img src="docs/screenshots/theme-cyber-anime.png" width="320" alt="Cyber Anime theme settings"> |
-| Sunset Glass | <img src="docs/screenshots/theme-sunset-glass.png" width="320" alt="Sunset Glass theme settings"> | Forest Shrine | <img src="docs/screenshots/theme-forest-shrine.png" width="320" alt="Forest Shrine theme settings"> |
-| Nord | <img src="docs/screenshots/theme-nord.png" width="320" alt="Nord theme settings"> | AMOLED Black | <img src="docs/screenshots/theme-amoled-black.png" width="320" alt="AMOLED Black theme settings"> |
-| One Piece-inspired | <img src="docs/screenshots/theme-one-piece.png" width="320" alt="Anime library using a One Piece-inspired palette"> | NVIDIA green | <img src="docs/screenshots/theme-nvidia-green.png" width="320" alt="Anime library using a green accent palette"> |
 
 ## Contents
 
