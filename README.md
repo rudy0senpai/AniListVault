@@ -1,126 +1,308 @@
 # AniListVault
 
-**A desktop library manager for anime, manga, manhwa, and manhua.** Organize your collection, track episodes and chapters, add personal ratings, and enrich entries with metadata and cover art.
+**Your anime, manga, manhwa and manhua, in one vault.**
 
-> The application window is currently branded **AnimeVault**; the repository and project are named **AniListVault**.
+A desktop library manager that tracks episodes and chapters, ranks your favourites in tiers, fills in cover art and metadata, and helps you find what to watch next. Your library stays in a local SQLite database on your own computer.
 
-[Repository](https://github.com/rudy0senpai/AniListVault) · [Releases](https://github.com/rudy0senpai/AniListVault/releases)
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![UI](https://img.shields.io/badge/UI-PySide6%20%2B%20React-41CD52?logo=qt&logoColor=white)
+![Database](https://img.shields.io/badge/Database-SQLite-003B57?logo=sqlite&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-yellow)
 
+> The application window is branded **AnimeVault**; the repository is **AniListVault**.
+
+![Anime library with posters, progress bars and tier badges](preview/anime-tab-library.png)
 
 ## Contents
 
 - [Features](#features)
-- [Installation](#installation)
+- [Screenshots](#screenshots)
+- [Install](#install)
+- [Run from source](#run-from-source)
+- [Testing](#testing)
+- [Building](#building)
 - [Usage](#usage)
 - [Metadata providers](#metadata-providers)
-- [Technology](#technology)
+- [Project layout](#project-layout)
 - [Troubleshooting](#troubleshooting)
-- [Development](#development)
+- [Contributing](#contributing)
 - [License](#license)
 
 ## Features
 
-- Separate Anime, Manga, Manhwa, and Manhua libraries, with card-based views and episode/chapter progress.
-- Personal watch/read status and tier ratings (`SSS` through `F`); provider metadata is kept distinct from personal library fields.
-- Search, filtering, sorting, multi-select, and a React dashboard with live database-derived library analytics.
-- Metadata lookup, cover retrieval, caching, and background enrichment. Failed entries can be retried; no-match results and provider/poster failures are reported separately.
-- Import CSV, XLSX, and SQL dumps; export CSV, XLSX, ODS, and application-compatible SQL. A separate database backup option is available in the application.
-- Live theme selection, an option to reduce transparency/effects, and the React dashboard backed by the existing SQLite library.
-- Optional software update checking against a configured GitHub Releases API endpoint. The application does not silently install updates.
+- **Four libraries:** separate Anime, Manga, Manhwa and Manhua tabs with card views and episode or chapter progress.
+- **Personal tracking:** watch/read status, favourites, notes and tier ratings from `SSS` down to `F`.
+- **Find anything:** search, filters, sorting and multi-select.
+- **Dashboard:** live analytics for your collection, including media mix, formats, genres and status breakdown.
+- **Recommendations:** suggestions based on your library, with genre and format filters.
+- **Automatic metadata:** add by title, fetch missing details and covers, and retry failed items.
+- **Import and export:** import CSV, XLSX and SQL dumps; export CSV, XLSX, ODS and SQL.
+- **Personalisation:** multiple colour themes and appearance settings.
 
-## Installation
+## Screenshots
 
-### Windows installer (recommended)
+### Libraries
 
-1. Open the official [AniListVault GitHub Releases page](https://github.com/rudy0senpai/AniListVault/releases).
-2. From the release's **Assets** section, download **`AnimeVault-Setup.exe`**.
-3. Run the downloaded installer and follow its prompts.
+| Manga | Manhwa |
+| --- | --- |
+| ![Manga library](preview/manga-tab.png) | ![Manhwa library](preview/manhwa-tab.png) |
 
-If no release currently lists that asset, the installer has not been published yet. The source-code ZIP on GitHub is not the installer; it contains the project files and is intended for development.
+| Manhua | Detail card |
+| --- | --- |
+| ![Manhua library](preview/manhua-tab.png) | ![Detail card for a manga entry](preview/card.png) |
 
-### Development / Run from Source
+### Dashboard
 
-For contributors or users who prefer to run the project from source, use Python 3.10 or newer. From the repository root:
+| Overview | Genres and status |
+| --- | --- |
+| ![Dashboard totals and distribution charts](preview/dashboard_1.png) | ![Genre bubble map and status breakdown](preview/dashboard_2.png) |
 
-**Windows PowerShell**
+### Recommendations and settings
+
+| Recommendations | Settings |
+| --- | --- |
+| ![Personalised recommendations](preview/recommendation.png) | ![Theme and appearance settings](preview/setting.png) |
+
+### Adding entries
+
+| Search by title | Manual entry |
+| --- | --- |
+| ![Add dialog, search tab](preview/anime-tab-add-dialog-auto.png) | ![Add dialog, manual entry tab](preview/anime-tab-add-dialog-manual.png) |
+
+## Install
+
+**Windows installer:** open [Releases](https://github.com/rudy0senpai/AniListVault/releases), download `AnimeVault-Setup.exe` from the release assets and run it.
+
+If no release lists that file, the installer has not been published yet. Run from source or [build it yourself](#building). GitHub's "Source code" archives are not installers.
+
+## Run from source
+
+### Prerequisites
+
+- [Git](https://git-scm.com/)
+- Python 3.10 or newer
+- [Node.js](https://nodejs.org/) 20 or newer, with npm (to build the web interface)
+
+### 1. Clone
+
+```bash
+git clone https://github.com/rudy0senpai/AniListVault.git
+cd AniListVault
+```
+
+### 2. Create a virtual environment and install
+
+**Windows (PowerShell)**
 
 ```powershell
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
-python -m animevault
 ```
 
-**macOS / Linux**
+**Linux / macOS**
 
 ```bash
 python3 -m venv .venv
-. .venv/bin/activate
+source .venv/bin/activate
 python -m pip install -e ".[dev]"
-python -m animevault
 ```
 
-The `animevault` console entry point is also defined by the project package.
+### 3. Build the web interface
 
-## Usage
-
-1. Launch the app with `python -m animevault` or the installed application entry point.
-2. Choose the **Anime**, **Manga**, **Manhwa**, or **Manhua** tab. Use **Add** to create an entry; metadata lookup can start from a title, or you can enter details manually.
-3. Open an entry's details or card controls to maintain personal status, progress, and tier/rating information.
-4. Use the search box and filters/sort controls above the library to find and organize entries. Open **Dashboard** from the navigation/tools menu for React charts and filters powered by the existing SQLite model records.
-5. Use **Upload** to import supported files and **Export** to export the library. Review import mappings/preview before completing an import; use the dedicated database backup option for a full SQLite backup.
-6. Open **Tools → Appearance & Theme** to search and preview palettes, apply one, and optionally reduce transparency/effects.
-7. Use **Fetch Missing Data** to enrich incomplete entries and **Retry Failed** for previously failed items. The enrichment summary distinguishes provider errors, unmatched titles, and poster failures.
-8. In Appearance & Theme, use **Check for updates** to query the configured public GitHub Releases API URL. The endpoint can be changed there; update downloads require confirmation.
-
-Labels can vary slightly by application version.
-
-## Metadata providers
-
-- **Anime:** AniList, Jikan, and Kitsu are available through the provider layer. TMDB is optional and requires a configured API key; it is unavailable without one.
-- **Manga, manhwa, and manhua:** AniList GraphQL is the primary search source. MangaDex and Kitsu are conditional fallback sources when AniList does not yield a reliable unique match.
-- Literature candidates are checked using title variants and available metadata. Ambiguous or low-confidence candidates are left unresolved rather than automatically assigned. Provider availability, rate limits, and title coverage can affect results.
-- Poster retrieval is separate from metadata matching; an entry can have metadata without a poster, or a poster request can fail independently.
-
-No API keys or credentials are included in this repository documentation. TMDB use requires the user to configure a key in the application.
-
-## Technology
-
-- Python 3.10+
-- PySide6 desktop UI
-- SQLite local database
-- Python standard-library HTTP/JSON networking for provider requests
-- `pytest` for tests; setuptools via `pyproject.toml` for packaging
-
-The project declares the MIT license in `pyproject.toml`. No standalone license file was found in the repository when this README was updated.
-
-## Troubleshooting
-
-- **No metadata match:** Check the spelling and title variant, then try adding the entry manually. Provider catalogs do not cover every title; ambiguous matches are intentionally not auto-selected.
-- **Metadata lookup fails or is rate-limited:** Retry later. Provider outages, network errors, or rate limits can prevent lookup; repeated retries may not resolve missing catalog coverage.
-- **Poster missing or download failed:** Retry enrichment later. Poster downloading is reported separately from metadata matching.
-- **Import does not map a column as expected:** Review the import preview and mapped/unmapped columns before confirming. Check that the file is in a supported format (CSV, XLSX, or SQL dump).
-- **Update check fails:** Verify the configured GitHub Releases API URL and network access. An invalid endpoint or network error is reported as an error, not as an up-to-date result.
-- **Theme or settings issue:** Reopen Appearance & Theme and apply a palette again. Preferences are stored using Qt settings; resetting a theme is available in the theme preview.
-
-## Development
-
-```bash
-python -m pip install -e ".[dev]"
-pytest tests/ -q
-```
-
-The test suite uses pytest and is designed to run without opening the application UI. Contributions should keep changes focused, add or update tests for behavior changes, and avoid committing local databases, secrets, or generated build artifacts. No separate contribution guide was found in the repository.
-
-The embedded React library is built with Vite from `src/animevault/ui/web/`:
+This step is required on a fresh clone, because the compiled assets are not stored in Git.
 
 ```bash
 cd src/animevault/ui/web
-npm install
+npm ci
 npm run build
+cd ../../../..
 ```
 
-For browser development, run `npm run dev` in that directory and start AnimeVault with `ANIMEVAULT_DEV_URL=http://127.0.0.1:5173`. Set `ANIMEVAULT_GLASS_CARDS=0` to use the native card grid; the saved Qt setting `ui/glass_cards` also defaults to enabled. The generated `dist/` bundle is ignored by Git and included in packaging after the build.
+### 4. Launch
+
+```bash
+python -m animevault
+```
+
+The `animevault` command does the same thing.
+
+### Where your data lives
+
+| Platform | Folder |
+| --- | --- |
+| Windows | `%APPDATA%\AnimeVault\` |
+| Linux / macOS | `~/.local/AnimeVault/` |
+
+### Frontend development
+
+For hot reload, start the Vite server:
+
+```bash
+cd src/animevault/ui/web
+npm run dev
+```
+
+Then, in a second terminal with the virtual environment active, point the app at it.
+
+```powershell
+# Windows (PowerShell)
+$env:ANIMEVAULT_DEV_URL = "http://127.0.0.1:5173"
+python -m animevault
+```
+
+```bash
+# Linux / macOS
+ANIMEVAULT_DEV_URL=http://127.0.0.1:5173 python -m animevault
+```
+
+### Optional settings
+
+| Environment variable | Purpose |
+| --- | --- |
+| `ANIMEVAULT_TMDB_KEY` | Enables the TMDB metadata provider |
+| `ANIMEVAULT_OLLAMA_URL` | Ollama server address (default `http://127.0.0.1:11434`) |
+| `ANIMEVAULT_OLLAMA_MODEL` | Ollama model (default `llama3.2:latest`) |
+| `ANIMEVAULT_GLASS_CARDS=0` | Uses the native card grid |
+| `AV_RECOMMENDER_PATH` | Path to `anime_recommender.py`, needed by the AniList discovery service (see [Testing](#testing)) |
+
+## Testing
+
+### 1. Install the test dependencies
+
+The test suite also covers the FastAPI backend in `backend/`, whose packages are not part of the `dev` extra:
+
+```bash
+python -m pip install -e ".[dev]" fastapi httpx
+```
+
+### 2. Prepare the environment
+
+- **Launch the app once** and add at least one anime and one manga, manhwa or manhua entry. Some backend tests read your real library (and check that they do not change it).
+- **Set the recommender path**, or the recommendation pipeline tests fail:
+
+```powershell
+# Windows (PowerShell)
+$env:AV_RECOMMENDER_PATH = "$PWD\src\animevault\services\recommendations\anime_recommender.py"
+```
+
+```bash
+# Linux / macOS
+export AV_RECOMMENDER_PATH="$PWD/src/animevault/services/recommendations/anime_recommender.py"
+```
+
+### 3. Run the tests
+
+```bash
+python -m pytest -q                                   # full suite
+python -m pytest tests/test_database.py -q            # one file
+python -m pytest -k recommendation -q                 # tests matching a name
+```
+
+On a machine without a display (CI or SSH), set `QT_QPA_PLATFORM=offscreen` first.
+
+If `test_cache_clear_returns_int` fails because the poster cache folder is missing, create `cache/posters` inside your [data folder](#where-your-data-lives) and run it again.
+
+### Frontend logic tests
+
+```bash
+cd src/animevault/ui/web
+node --test src/gachaVaultLogic.test.mjs
+```
+
+## Building
+
+The packaged build targets **Windows** and produces a standalone executable and an installer.
+
+### Prerequisites
+
+- Everything under [Run from source](#run-from-source), including the built web interface
+- PyInstaller
+- [Inno Setup 6](https://jrsoftware.org/isinfo.php) (for the installer)
+
+### Build steps (PowerShell, from the repository root)
+
+```powershell
+# 1. Activate the environment and install build tools
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e . pyinstaller
+winget install JRSoftware.InnoSetup
+
+# 2. Build the web interface
+cd src/animevault/ui/web
+npm ci
+npm run build
+cd ../../../..
+
+# 3. Build the executable and installer
+.\packaging\build_windows.ps1
+```
+
+To build only the executable, without Inno Setup:
+
+```powershell
+.\packaging\build_windows.ps1 -SkipInstaller
+```
+
+If PowerShell blocks the script, allow scripts for the current session with `Set-ExecutionPolicy -Scope Process Bypass`.
+
+### Output
+
+| File | Description |
+| --- | --- |
+| `dist/AnimeVault.exe` | Standalone application |
+| `dist/AnimeVault-Setup.exe` | Windows installer |
+| `dist/AnimeVault-build.json` | Version, source revision, sizes and SHA-256 checksums |
+
+Before publishing a release, run the tests and check every window of the built app, including Recommendations. The version number is set in `src/animevault/_version.py`. More detail is in [`packaging/README.md`](packaging/README.md).
+
+## Usage
+
+1. Choose the **Anime**, **Manga**, **Manhwa** or **Manhua** tab.
+2. Click **Add** and search by title, or switch to manual entry.
+3. Open a card to update status, progress, tier and notes.
+4. Use the search box and filters to organise your library.
+5. Open **Dashboard** for analytics, or **Recommendations** for something new.
+6. Use **Upload** and **Export** to move data in and out. Check the column mapping preview before confirming an import.
+7. Use **Fetch Missing Data** to fill gaps and **Retry Failed** for items that did not match.
+
+## Metadata providers
+
+| Library | Sources |
+| --- | --- |
+| Anime | AniList, Jikan, Kitsu, and optionally TMDB (needs an API key) |
+| Manga, manhwa, manhua | AniList first, with MangaDex and Kitsu as fallbacks |
+
+Ambiguous or low-confidence matches are left unresolved rather than guessed. Provider outages, rate limits and catalogue gaps can affect results.
+
+## Project layout
+
+```text
+AniListVault/
+├── src/animevault/     Desktop application
+│   ├── models/         Anime and literature models
+│   ├── services/       Providers, import/export, recommendations
+│   └── ui/             PySide6 windows and embedded React interfaces
+├── backend/            FastAPI layer over the same library
+├── tests/              pytest suite
+├── packaging/          Windows build and installer scripts
+└── preview/            Screenshots used in this README
+```
+
+## Troubleshooting
+
+| Problem | What to try |
+| --- | --- |
+| Library area is blank after cloning | [Build the web interface](#3-build-the-web-interface) |
+| `No module named 'fastapi'` when testing | Install `fastapi` and `httpx` |
+| `No module named 'anime_recommender'` | Set `AV_RECOMMENDER_PATH` as shown in [Testing](#2-prepare-the-environment) |
+| No metadata match | Try an alternative title, or enter the details manually |
+| Lookup fails or poster is missing | Wait a while, then use **Retry Failed** |
+| Import maps a column incorrectly | Review the mapping preview before confirming |
+
+## Contributing
+
+Keep changes focused, add or update tests for behaviour changes, and do not commit local databases, secrets or build output. Issues and pull requests are welcome on [GitHub](https://github.com/rudy0senpai/AniListVault).
 
 ## License
 
