@@ -168,3 +168,42 @@ def _cleanup_qt_widgets():
         app.processEvents()
     except Exception:
         pass
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Shut Qt and QtWebEngine down deterministically after the test run.
+
+    QtWebEngine can abort during interpreter shutdown when browser processes
+    are still alive.  Cleaning up the remaining widgets and quitting the
+    application before the interpreter exits keeps the test process exit code
+    meaningful.
+    """
+    try:
+        from PySide6.QtCore import QEvent
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtWebEngineWidgets import QWebEngineView
+
+        app = QApplication.instance()
+        if app is None:
+            return
+        for widget in list(app.allWidgets()):
+            if isinstance(widget, QWebEngineView):
+                try:
+                    widget.setParent(None)
+                    widget.close()
+                    widget.deleteLater()
+                except Exception:
+                    pass
+        for widget in list(app.topLevelWidgets()):
+            try:
+                widget.close()
+                widget.deleteLater()
+            except Exception:
+                pass
+        app.processEvents()
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
+        app.quit()
+        app.processEvents()
+    except Exception:
+        pass

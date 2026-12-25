@@ -1,0 +1,17 @@
+{
+  "name": "animevault-frontend-workspace",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "src/animevault/ui/web",
+    "src/animevault/ui/recommendations_web"
+  ],
+  "scripts": {
+    "build": "npm run build:web && npm run build:recs",
+    "build:web": "npm --prefix src/animevault/ui/web run build",
+    "build:recs": "npm --prefix src/animevault/ui/recommendations_web run build",
+    "dev:web": "npm --prefix src/animevault/ui/web run dev",
+    "dev:recs": "npm --prefix src/animevault/ui/recommendations_web run dev",
+    "test": "node --test src/animevault/ui/web/src/gachaVaultLogic.test.mjs"
+  }
+}

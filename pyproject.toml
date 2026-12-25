@@ -14,11 +14,13 @@ authors = [
 ]
 dependencies = [
     "pyside6>=6.6",
-    "scikit-learn>=1.5",
     "markdown>=3.11",
 ]
 
 [project.optional-dependencies]
+ml = [
+    "scikit-learn>=1.5",
+]
 dev = [
     "pytest>=7.0",
 ]
@@ -37,7 +39,14 @@ version = { attr = "animevault._version.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-animevault = ["ui/web/dist/*", "ui/web/dist/assets/*"]
+animevault = [
+    "resources/locales/*",
+    "resources/media/*",
+    "ui/web/dist/*",
+    "ui/web/dist/assets/*",
+    "ui/recommendations_web/dist/*",
+    "ui/recommendations_web/dist/assets/*",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

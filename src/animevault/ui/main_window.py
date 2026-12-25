@@ -236,6 +236,33 @@ class MainWindow(QMainWindow):
             navbar, header, toolbar, self._native_selection_toolbar,
             self._natural_search_bar,
         )
+        self._classic_topbar_hidden = bool(
+            self._settings.value("ui/classic_topbar_hidden", False, type=bool)
+        )
+        self._classic_topbar_toggle_bar = QWidget(central)
+        self._classic_topbar_toggle_bar.setObjectName("classicTopbarToggleBar")
+        toggle_row = QHBoxLayout(self._classic_topbar_toggle_bar)
+        toggle_row.setContentsMargins(10, 2, 10, 2)
+        toggle_row.addStretch(1)
+        self._classic_topbar_toggle = QPushButton(self._classic_topbar_toggle_bar)
+        self._classic_topbar_toggle.setObjectName("classicTopbarToggle")
+        self._classic_topbar_toggle.setCheckable(True)
+        self._classic_topbar_toggle.setChecked(self._classic_topbar_hidden)
+        self._classic_topbar_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._classic_topbar_toggle.setToolTip("Show or hide the top navigation and toolbar (Ctrl+Shift+T)")
+        self._classic_topbar_toggle.setStyleSheet(
+            "QPushButton#classicTopbarToggle {"
+            " padding: 2px 10px; font-size: 11px; border-radius: 6px;"
+            " background: rgba(255,255,255,14); border: 1px solid rgba(255,255,255,28);"
+            "}"
+            "QPushButton#classicTopbarToggle:hover {"
+            " background: rgba(255,255,255,28);"
+            "}"
+        )
+        self._classic_topbar_toggle.clicked.connect(self._toggle_classic_topbar)
+        toggle_row.addWidget(self._classic_topbar_toggle)
+        self._sync_classic_topbar_toggle_label()
+        outer.addWidget(self._classic_topbar_toggle_bar)
 
         # The single embedded React surface hosts both Library and Dashboard.
         self._stack = QStackedWidget()
@@ -622,6 +649,7 @@ class MainWindow(QMainWindow):
     def _build_shortcuts(self) -> None:
         QShortcut(QKeySequence("Ctrl+K"), self, activated=self._focus_search)
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self._focus_search)
+        QShortcut(QKeySequence("Ctrl+Shift+T"), self, activated=self._toggle_classic_topbar)
 
     # ── Card wiring ────────────────────────────────────────────────
 
@@ -966,70 +994,9 @@ class MainWindow(QMainWindow):
         return items, animes, literature
 
     def _sort_items(self, items: list) -> list:
-        from animevault.tiers import tier_sort_key
+        from animevault.ui.media_sort import sort_media_items
 
-        mode = self._sort_mode
-        if mode == "tier":
-            return sorted(items, key=lambda i: (tier_sort_key(i.tier), i.title.casefold()))
-        if mode == "title_desc":
-            return sorted(items, key=lambda i: i.title.casefold(), reverse=True)
-        if mode == "added":
-            return sorted(items, key=lambda i: -(i.id or 0))
-        if mode == "updated":
-            return sorted(items, key=lambda i: (i.metadata_fetched_at or ""), reverse=True)
-        if mode == "year":
-            return sorted(
-                items,
-                key=lambda i: (
-                    -(getattr(i, "season_year", None) or 0),
-                    i.title.casefold(),
-                ),
-            )
-        if mode == "progress":
-            def _progress(i):
-                total = getattr(i, "episodes", None) or getattr(i, "chapters", 0)
-                watched = getattr(i, "episodes_watched", None)
-                if watched is None:
-                    watched = getattr(i, "chapters_read", 0)
-                ratio = min(watched or 0, total) / total if total else None
-                return (ratio is None, -(ratio or 0), i.title.casefold())
-            return sorted(items, key=_progress)
-        if mode == "progress_asc":
-            def _progress_ascending(i):
-                total = getattr(i, "episodes", None) or getattr(i, "chapters", 0)
-                watched = getattr(i, "episodes_watched", None)
-                if watched is None:
-                    watched = getattr(i, "chapters_read", 0)
-                ratio = min(watched or 0, total) / total if total else None
-                return (ratio is None, ratio or 0, i.title.casefold())
-            return sorted(items, key=_progress_ascending)
-        if mode == "episodes":
-            def _count(i):
-                total = getattr(i, "episodes", None)
-                if total is None:
-                    total = getattr(i, "chapters", 0)
-                return (-(total or 0), i.title.casefold())
-            return sorted(items, key=_count)
-        if mode == "episodes_asc":
-            def _count_ascending(i):
-                total = getattr(i, "episodes", None)
-                if total is None:
-                    total = getattr(i, "chapters", 0)
-                return (total or 0, i.title.casefold())
-            return sorted(items, key=_count_ascending)
-        if mode == "recent_activity":
-            return sorted(items, key=lambda item: max(
-                str(getattr(item, field, "") or "")
-                for field in ("first_watched", "last_watched", "completed_date", "first_read", "last_read")
-            ), reverse=True)
-        if mode in {"score_desc", "score_asc"}:
-            reverse = mode == "score_desc"
-            return sorted(items, key=lambda item: (
-                getattr(item, "score", None) in (None, 0),
-                -(getattr(item, "score", 0) or 0) if reverse else (getattr(item, "score", 0) or 0),
-                item.title.casefold(),
-            ))
-        return sorted(items, key=lambda i: i.title.casefold())
+        return sort_media_items(items, self._sort_mode)
 
     def refresh(self) -> None:
         """Reload library data, update header summaries, and refresh analytics."""
@@ -1961,14 +1928,39 @@ class MainWindow(QMainWindow):
         self._experience_id = experience_id
         self._apply_experience_visibility()
 
+    def _sync_classic_topbar_toggle_label(self) -> None:
+        btn = getattr(self, "_classic_topbar_toggle", None)
+        if btn is None:
+            return
+        hidden = bool(getattr(self, "_classic_topbar_hidden", False))
+        btn.setChecked(hidden)
+        btn.setText("Show Topbar ▾" if hidden else "Hide Topbar ▴")
+
+    def _toggle_classic_topbar(self) -> None:
+        self._classic_topbar_hidden = not bool(getattr(self, "_classic_topbar_hidden", False))
+        self._settings.setValue("ui/classic_topbar_hidden", self._classic_topbar_hidden)
+        self._settings.sync()
+        self._sync_classic_topbar_toggle_label()
+        self._apply_experience_visibility()
+
     def _apply_experience_visibility(self) -> None:
-        """Hide the classic native chrome only while the Gacha WebView is available."""
+        """Hide classic native chrome in Gacha mode or when toggled hidden in Classic mode."""
         gacha_active = (
             getattr(self, "_experience_id", "classic") == "gacha-vault"
             and getattr(self, "_web_view", None) is not None
         )
+        classic_hidden = bool(getattr(self, "_classic_topbar_hidden", False))
+        toggle_bar = getattr(self, "_classic_topbar_toggle_bar", None)
+        if toggle_bar is not None:
+            toggle_bar.setVisible(not gacha_active)
+        selection_bar = getattr(self, "_native_selection_toolbar", None)
         for widget in getattr(self, "_experience_chrome_widgets", ()):
-            widget.setVisible(not gacha_active)
+            if gacha_active or classic_hidden:
+                widget.setVisible(False)
+            elif widget is selection_bar:
+                widget.setVisible(bool(getattr(self, "_selection_mode", False)))
+            else:
+                widget.setVisible(True)
 
 
     def set_library_defaults(
@@ -1995,81 +1987,22 @@ class MainWindow(QMainWindow):
 
     def _apply_settings_to_library_web(self, *_args) -> None:
         """Push committed appearance and library preferences into the React view."""
+        from animevault.ui.library_settings_bridge import build_library_settings_script
+
         language = getattr(getattr(self, "_saved_settings", None), "language", {}).get("lang", "en")
         date_format = getattr(getattr(self, "_saved_settings", None), "language", {}).get("date", "DD/MM/YYYY")
         if self._shared_bridge is not None:
             self._shared_bridge.languageChanged.emit(language)
         if self._web_view is None:
             return
-        appearance = self._appearance_preferences
-        colors = appearance.get("colors", {})
-        reduce = bool(appearance.get("reduce", False))
-        glass = max(0, min(100, int(appearance.get("glass", 70))))
-        blur = "blur(0px) saturate(100%) brightness(1)" if reduce else f"blur({glass * 0.16:g}px) saturate(175%) brightness(1.06)"
-        payload = json.dumps({
-            "experienceId": getattr(self, "_experience_id", "classic"),
-            "appearance": appearance,
-            "library": self._library_preferences,
-            "cardEffects": self._card_effects_preferences,
-            "language": language,
-            "dateFormat": date_format,
-        }, ensure_ascii=False)
-        script = f"""(() => {{
-          const s = {payload};
-          window.AV_settings = s;
-          const root = document.documentElement;
-
-          const c = s.appearance.colors || {{}};
-          const set = (name, value) => value && root.style.setProperty(name, value);
-          set('--av-accent', c.accent || '#a3eee2');
-          set('--av-secondary', c.secondary || '#c7b6ff');
-          set('--av-bg', c.bg || '#0a0c10');
-          set('--av-surface', c.surface || '#121722');
-          set('--av-text', c.text || '#f4f6fb');
-          set('--lg-teal', c.accent || '#a3eee2');
-          set('--lg-text', c.text || '#f4f6fb');
-           // Detect light palettes from the background luminance.
-           const probe = document.createElement('canvas').getContext('2d');
-           let normalizedBackground = '#0a0c10';
-
-           if (probe) {{
-             probe.fillStyle = '#0a0c10';
-             probe.fillStyle = String(c.bg || '#0a0c10');
-             normalizedBackground = probe.fillStyle;
-           }}
-
-           const hexMatch = normalizedBackground.match(/^#([0-9a-f]{{6}})$/i);
-           const rgbMatch = normalizedBackground.match(
-             /^rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)/i
-           );
-
-           let rgb = null;
-
-           if (hexMatch) {{
-             const value = parseInt(hexMatch[1], 16);
-             rgb = [(value >> 16) & 255, (value >> 8) & 255, value & 255];
-           }} else if (rgbMatch) {{
-             rgb = [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])];
-           }}
-
-           const linear = n => {{
-             const v = n / 255;
-             return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-           }};
-
-           const backgroundLuminance = rgb
-             ? 0.2126 * linear(rgb[0]) +
-               0.7152 * linear(rgb[1]) +
-               0.0722 * linear(rgb[2])
-             : 1;
-
-           root.classList.toggle('av-light', !!rgb && backgroundLuminance >= 0.45);
-
-          set('--lg-blur', {json.dumps(blur)});
-          root.classList.toggle('av-reduce-effects', !!s.appearance.reduce);
-          root.classList.toggle('av-no-animations', !s.appearance.animations || !!s.appearance.reduce);
-          window.dispatchEvent(new CustomEvent('animevault:settings-applied', {{ detail: s }}));
-        }})()"""
+        script = build_library_settings_script(
+            experience_id=getattr(self, "_experience_id", "classic"),
+            appearance=self._appearance_preferences,
+            library=self._library_preferences,
+            card_effects=self._card_effects_preferences,
+            language=language,
+            date_format=date_format,
+        )
         self._web_view.page().runJavaScript(script)
 
     def apply_additional_settings(self, settings: Settings) -> None:

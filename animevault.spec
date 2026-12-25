@@ -1,4 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 
 
 a = Analysis(
@@ -6,8 +7,10 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=[
+        ('src/animevault/resources/locales', 'animevault/resources/locales'),
         ('src/animevault/resources/media', 'src/animevault/resources/media'),
         ('src/animevault/ui/web/dist', 'animevault/ui/web/dist'),
+        ('src/animevault/ui/recommendations_web/dist', 'animevault/ui/recommendations_web/dist'),
     ],
     hiddenimports=[],
     hookspath=[],
@@ -33,7 +36,7 @@ exe = EXE(
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
-    codesign_identity=None,
+    codesign_identity=os.environ.get('ANIMEVAULT_CODESIGN_IDENTITY') or None,
     entitlements_file=None,
     icon=['src/animevault/resources/media/app.ico'],
 )

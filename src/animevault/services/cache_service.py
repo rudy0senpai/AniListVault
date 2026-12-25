@@ -10,7 +10,7 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,27 @@ class CacheService:
         self._lock = threading.Lock()
         self._max_size_bytes = max_size_mb * 1024 * 1024
         self._current_size = 0
+        self._protected_paths: set[str] = set()
         self._load_cache_state()
+
+    @staticmethod
+    def _normalize_protected(paths: Iterable[str | Path] | None) -> set[str]:
+        normalized: set[str] = set()
+        if not paths:
+            return normalized
+        for raw in paths:
+            if not raw:
+                continue
+            try:
+                normalized.add(os.path.normcase(str(Path(raw).resolve())))
+            except OSError:
+                normalized.add(os.path.normcase(str(raw)))
+        return normalized
+
+    def set_protected_paths(self, paths: Iterable[str | Path]) -> None:
+        """Register poster file paths referenced by owned library entries."""
+        with self._lock:
+            self._protected_paths = self._normalize_protected(paths)
 
     def _load_cache_state(self) -> None:
         """Load current cache state from disk."""
@@ -79,30 +99,67 @@ class CacheService:
         """Return current cache size in MB."""
         return self._current_size / (1024 * 1024)
 
-    def _enforce_limit(self) -> None:
-        """Evict oldest files if over the configured limit."""
+    def enforce_limit(self, protected_paths: Iterable[str | Path] | None = None) -> tuple[int, int]:
+        """Evict oldest unprotected files until size <= limit.
+
+        Returns ``(evicted_count, freed_bytes)``. Files referenced by
+        *protected_paths* (or registered via ``set_protected_paths``) are
+        never evicted.
+        """
         with self._lock:
-            if self._current_size <= self._max_size_bytes:
-                return
-            # Get files sorted by modification time (oldest first)
-            files = []
+            if not self._cache_dir.is_dir():
+                self._current_size = 0
+                return 0, 0
+            protected = (
+                self._normalize_protected(protected_paths)
+                if protected_paths is not None
+                else self._protected_paths
+            )
+            entries: list[tuple[float, int, Path, bool]] = []
+            total = 0
             for f in self._cache_dir.iterdir():
-                if f.is_file():
-                    try:
-                        files.append((f.stat().st_mtime, f))
-                    except OSError:
-                        pass
-            files.sort()
-            for _, f in files:
+                if not f.is_file():
+                    continue
+                try:
+                    st = f.stat()
+                    norm = os.path.normcase(str(f.resolve()))
+                except OSError:
+                    continue
+                total += st.st_size
+                last_used = max(st.st_mtime, st.st_atime)
+                entries.append((last_used, st.st_size, f, norm in protected))
+
+            self._current_size = total
+            if self._current_size <= self._max_size_bytes:
+                return 0, 0
+
+            entries.sort(key=lambda item: item[0])
+            evicted = 0
+            freed = 0
+            for _last_used, size, f, is_protected in entries:
                 if self._current_size <= self._max_size_bytes:
                     break
+                if is_protected:
+                    continue
                 try:
-                    self._current_size -= f.stat().st_size
                     f.unlink()
-                except Exception:
+                    self._current_size = max(0, self._current_size - size)
+                    evicted += 1
+                    freed += size
+                except OSError:
                     pass
-            logger.info("Evicted files to enforce cache limit: %.0f MB used of %d MB",
-                        self.current_size_mb(), self._max_size_bytes / (1024 * 1024))
+            logger.info(
+                "Evicted %d cache file(s) (%.2f MB freed): %.2f MB used of %d MB",
+                evicted,
+                freed / (1024 * 1024),
+                self.current_size_mb(),
+                self._max_size_bytes / (1024 * 1024),
+            )
+            return evicted, freed
+
+    def _enforce_limit(self) -> None:
+        """Evict oldest unprotected files if over the configured limit."""
+        self.enforce_limit()
 
     def clear(self) -> int:
         """Clear the entire cache. Returns number of files removed."""

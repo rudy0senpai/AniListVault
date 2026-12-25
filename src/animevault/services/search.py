@@ -98,7 +98,16 @@ def descriptive_match_score(query: str, candidate: AnimeMetadata) -> float:
         )
         tfidf = float(cosine_similarity(vectors[0:1], vectors[1:2])[0][0])
     except Exception:
-        tfidf = overlap
+        # Pure-Python cosine similarity fallback avoids requiring scikit-learn at runtime.
+        from collections import Counter
+        import math
+
+        q_counts = Counter(w for w in _WORDS.findall(query.casefold()) if len(w) > 2)
+        s_counts = Counter(w for w in _WORDS.findall(synopsis.casefold()) if len(w) > 2)
+        dot = sum(q_counts[w] * s_counts.get(w, 0) for w in q_counts)
+        q_norm = math.sqrt(sum(c * c for c in q_counts.values()))
+        s_norm = math.sqrt(sum(c * c for c in s_counts.values()))
+        tfidf = dot / (q_norm * s_norm) if (q_norm and s_norm) else overlap
     return max(0.0, min(100.0, (0.65 * overlap + 0.35 * tfidf) * 100.0))
 
 

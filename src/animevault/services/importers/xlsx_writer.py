@@ -77,13 +77,20 @@ def write_sheet(
     if any(len(row) != len(headers) for row in rows):
         raise ValueError("XLSX row width does not match header width")
 
-    # Shared-string table: every text cell, de-duplicated in first-seen order.
+    # Shared-string table: every text cell, de-duplicated in O(N) first-seen order.
+    shared: dict[str, int] = {}
     seen: list[str] = []
-    for value in [headers] + rows:
-        for v in value:
-            if isinstance(v, str) and v != "" and v not in seen:
-                seen.append(_clean(v))
-    shared = {s: i for i, s in enumerate(seen)}
+    total_refs = 0
+    for row_values in [headers] + rows:
+        for v in row_values:
+            if isinstance(v, str) and v != "":
+                cleaned = _clean(v)
+                if cleaned == "":
+                    continue
+                total_refs += 1
+                if cleaned not in shared:
+                    shared[cleaned] = len(seen)
+                    seen.append(cleaned)
 
     def build_row(values: Sequence[Any], row_num: int, style: str = "") -> str:
         cells = []
@@ -142,6 +149,10 @@ def write_sheet(
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         '<Relationship Id="rId1" Target="worksheets/sheet1.xml" '
         'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"/>'
+        '<Relationship Id="rId2" Target="styles.xml" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>'
+        '<Relationship Id="rId3" Target="sharedStrings.xml" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"/>'
         "</Relationships>"
     )
 
@@ -209,7 +220,7 @@ def write_sheet(
 
     sst_xml = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        f'<sst xmlns="{NS_MAIN}" count="{len(seen)}" uniqueCount="{len(seen)}">'
+        f'<sst xmlns="{NS_MAIN}" count="{total_refs}" uniqueCount="{len(seen)}">'
         + "".join(f"<si><t xml:space=\"preserve\">{_esc(s)}</t></si>" for s in seen)
         + "</sst>"
     )

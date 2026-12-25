@@ -5,6 +5,13 @@ import { GACHA_CATEGORIES, filterAndSortItems } from "./gachaVaultLogic.mjs";
 import "./gacha-vault.css";
 
 const SAVED_VIEWS_KEY = "animevault.gachaVault.savedViews.v1";
+const SIDEBAR_HIDDEN_KEY = "animevault.gachaVault.sidebarHidden.v1";
+const TOPBAR_HIDDEN_KEY = "animevault.gachaVault.topbarHidden.v1";
+const readBoolPref = (key) => {
+  try { return localStorage.getItem(key) === "1"; } catch { return false; }
+};
+const INITIAL_CARD_WINDOW = 60;
+const CARD_WINDOW_STEP = 60;
 const EMPTY_FILTERS = Object.freeze({ status: "all", tier: "all", format: "all", genre: "all", completion: "all", favorite: false });
 const readSavedViews = () => {
   try {
@@ -41,11 +48,15 @@ export default function GachaVault({
   const [sortBy, setSortBy] = useState("title");
   const [viewName, setViewName] = useState("");
   const [savedViews, setSavedViews] = useState(readSavedViews);
+  const [sidebarHidden, setSidebarHidden] = useState(() => readBoolPref(SIDEBAR_HIDDEN_KEY));
+  const [topbarHidden, setTopbarHidden] = useState(() => readBoolPref(TOPBAR_HIDDEN_KEY));
   const [selectionMode, setSelectionMode] = useState(false);
   const [selected, setSelected] = useState(() => new Set());
   const [faceDownIds, setFaceDownIds] = useState(() => new Set());
   const [revealingIds, setRevealingIds] = useState(() => new Set());
+  const [visibleCount, setVisibleCount] = useState(INITIAL_CARD_WINDOW);
   const pullTimersRef = useRef([]);
+  const sentinelRef = useRef(null);
 
   const clearPullTimers = useCallback(() => {
     pullTimersRef.current.forEach((timerId) => clearTimeout(timerId));
@@ -83,11 +94,40 @@ export default function GachaVault({
     catch { /* local view presets are optional when browser storage is disabled */ }
   }, [savedViews]);
 
+  useEffect(() => {
+    try { localStorage.setItem(SIDEBAR_HIDDEN_KEY, sidebarHidden ? "1" : "0"); }
+    catch { /* optional UI preference */ }
+  }, [sidebarHidden]);
+
+  useEffect(() => {
+    try { localStorage.setItem(TOPBAR_HIDDEN_KEY, topbarHidden ? "1" : "0"); }
+    catch { /* optional UI preference */ }
+  }, [topbarHidden]);
+
   const sectionItems = useMemo(
     () => items.filter((item) => (text(item.mediaType).toLowerCase() || category) === category),
     [items, category],
   );
   const visibleItems = useMemo(() => filterAndSortItems(sectionItems, filters, sortBy), [sectionItems, filters, sortBy]);
+  const renderedItems = useMemo(() => visibleItems.slice(0, visibleCount), [visibleItems, visibleCount]);
+  const hasMoreCards = visibleItems.length > renderedItems.length;
+
+  useEffect(() => {
+    setVisibleCount(INITIAL_CARD_WINDOW);
+  }, [category, section, filters, sortBy]);
+
+  useEffect(() => {
+    if (!hasMoreCards || typeof IntersectionObserver === "undefined") return undefined;
+    const node = sentinelRef.current;
+    if (!node) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setVisibleCount((count) => Math.min(visibleItems.length, count + CARD_WINDOW_STEP));
+      }
+    }, { rootMargin: "400px 0px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMoreCards, visibleItems.length]);
   const stats = useMemo(() => ({
     total: sectionItems.length,
     completed: sectionItems.filter(completeOf).length,
@@ -227,12 +267,23 @@ export default function GachaVault({
     else if (target === "settings") bridge?.menuAction?.("settings");
     else if (target === "import") bridge?.menuAction?.("import_xlsx");
     else if (target === "export") bridge?.menuAction?.("export_xlsx");
+    else if (target.startsWith("import_") || target.startsWith("export_")) bridge?.menuAction?.(target);
   };
 
-  if (page === "dashboard") return <div className="gv-shell" data-motion={motionAllowed ? "on" : "off"}>
-    <VaultSidebar category={category} section="dashboard" onCategory={setCategoryView} onNavigate={navigate} t={t} />
+  const shellClass = `gv-shell${sidebarHidden ? " is-sidebar-hidden" : ""}${topbarHidden ? " is-topbar-hidden" : ""}`;
+
+  if (page === "dashboard") return <div className={shellClass} data-motion={motionAllowed ? "on" : "off"}>
+    {!sidebarHidden && <VaultSidebar category={category} section="dashboard" onCategory={setCategoryView} onNavigate={navigate} t={t} />}
     <main className="gv-main">
-      <VaultHeader title={title} count={items.length} onAdd={() => bridge?.menuAction?.("add_media")} onSettings={() => navigate("settings")} t={t} />
+      <VaultHeader
+        title={title}
+        count={items.length}
+        sidebarHidden={sidebarHidden}
+        onToggleSidebar={() => setSidebarHidden((v) => !v)}
+        onAdd={() => bridge?.menuAction?.("add_media")}
+        onSettings={() => navigate("settings")}
+        t={t}
+      />
       <div className="gv-analytics"><GachaDashboard api={bridge} items={items} t={t}
         onOpenRecord={(id) => {
           const item = items.find((entry) => idOf(entry) === String(id));
@@ -243,28 +294,41 @@ export default function GachaVault({
     </main>
   </div>;
 
-  return <div className="gv-shell" data-motion={motionAllowed ? "on" : "off"}>
-    <VaultSidebar category={category} section={section} onCategory={setCategoryView} onNavigate={navigate} t={t} />
+  return <div className={shellClass} data-motion={motionAllowed ? "on" : "off"}>
+    {!sidebarHidden && <VaultSidebar category={category} section={section} onCategory={setCategoryView} onNavigate={navigate} t={t} />}
     <main className="gv-main">
-      <VaultHeader title={title} count={stats.total} onAdd={() => bridge?.menuAction?.("add_media")} onSettings={() => navigate("settings")} t={t} />
+      <VaultHeader
+        title={title}
+        count={stats.total}
+        sidebarHidden={sidebarHidden}
+        onToggleSidebar={() => setSidebarHidden((v) => !v)}
+        topbarHidden={topbarHidden}
+        onToggleTopbar={() => setTopbarHidden((v) => !v)}
+        onAdd={() => bridge?.menuAction?.("add_media")}
+        onSettings={() => navigate("settings")}
+        t={t}
+      />
       <section className="gv-content">
-        <div className="gv-banner">
-          <div><span className="gv-eyebrow">{t(section === "discover" ? "LOCAL DISCOVERY" : "COLLECTION INVENTORY")}</span>
-            <h1>{section === "discover" ? t("Find your next favorite") : t("Your collection, in focus")}</h1>
-            <p>{section === "discover" ? t("Search locally available library metadata. No external service receives your query.") : t("Artwork, progress and your own tiers — organized as a collection.")}</p>
+        {!topbarHidden && <>
+          <div className="gv-banner">
+            <div><span className="gv-eyebrow">{t(section === "discover" ? "LOCAL DISCOVERY" : "COLLECTION INVENTORY")}</span>
+              <h1>{section === "discover" ? t("Find your next favorite") : t("Your collection, in focus")}</h1>
+              <p>{section === "discover" ? t("Search locally available library metadata. No external service receives your query.") : t("Artwork, progress and your own tiers — organized as a collection.")}</p>
+            </div>
+            <div className="gv-sigil" aria-hidden="true"><span>AV</span><i /></div>
           </div>
-          <div className="gv-sigil" aria-hidden="true"><span>AV</span><i /></div>
-        </div>
 
-        <div className="gv-stats" aria-label={t("Current collection summary")}>
-          <VaultStat label={t("Entries in section")} value={stats.total} />
-          <VaultStat label={t("Completed") } value={stats.completed} />
-          <VaultStat label={t("Favorites")} value={stats.favorites} />
-        </div>
+          <div className="gv-stats" aria-label={t("Current collection summary")}>
+            <VaultStat label={t("Entries in section")} value={stats.total} />
+            <VaultStat label={t("Completed") } value={stats.completed} />
+            <VaultStat label={t("Favorites")} value={stats.favorites} />
+          </div>
+        </>}
 
         {section === "collections" ? <SavedViews views={savedViews} onApply={applyView}
           onRemove={(id) => setSavedViews((before) => before.filter((view) => view.id !== id))} t={t} /> : <>
-          <section className="gv-tools" aria-label={t("Search and inventory controls")}>
+          {!topbarHidden && <>
+            <section className="gv-tools" aria-label={t("Search and inventory controls")}>
             <form className="gv-search" onSubmit={search}>
               <div className="gv-search-field"><span aria-hidden="true">⌕</span>
                 <input aria-label={t("Search your library")} value={query} onChange={(event) => setQuery(event.target.value)}
@@ -306,6 +370,7 @@ export default function GachaVault({
               </div>)}
             </div>}
           </section>
+          </>}
 
           <div className="gv-list-head">
             <div><span className="gv-eyebrow">{t(section === "discover" ? "LOCAL DISCOVERY" : "YOUR INVENTORY")}</span>
@@ -327,7 +392,8 @@ export default function GachaVault({
 
           {!ready ? <div className="gv-empty" role="status"><span className="gv-loader" />{t("Loading your collection…")}</div>
             : visibleItems.length === 0 ? <div className="gv-empty"><span className="gv-empty-mark">◇</span><h3>{t("No entries match this view")}</h3><p>{t("Adjust a filter or add media to your library.")}</p><button type="button" onClick={() => bridge?.menuAction?.("add_media")}>{t("Add media")}</button></div>
-              : <div className="gv-card-grid gvc-grid">{visibleItems.map((item, idx) => {
+              : <>
+                <div className="gv-card-grid gvc-grid">{renderedItems.map((item, idx) => {
                 const key = idOf(item) || `${item.title}-${idx}`;
                 return <GachaCard
                   key={key}
@@ -350,7 +416,13 @@ export default function GachaVault({
                   onMenu={() => bridge?.showMenu?.(key)}
                   onEdit={() => bridge?.editRecord?.(key)}
                 />;
-              })}</div>}
+              })}</div>
+                {hasMoreCards && <div className="gv-load-more" ref={sentinelRef}>
+                  <button type="button" className="gv-reset-btn" onClick={() => setVisibleCount((count) => Math.min(visibleItems.length, count + CARD_WINDOW_STEP))}>
+                    {t("Show more")} ({renderedItems.length} / {visibleItems.length})
+                  </button>
+                </div>}
+              </>}
         </>}
         <footer className="gv-footer"><span>ANIMEVAULT · {t("GACHA VAULT EXPERIENCE")}</span><span>{t("Uses your library data only")}</span></footer>
       </section>
@@ -358,7 +430,45 @@ export default function GachaVault({
   </div>;
 }
 
+const IMPORT_FORMATS = Object.freeze([
+  { id: "import_xlsx", label: "Excel (.xlsx)" },
+  { id: "import_csv", label: "CSV (.csv)" },
+  { id: "import_sql", label: "SQL (.sql)" },
+]);
+const EXPORT_FORMATS = Object.freeze([
+  { id: "export_xlsx", label: "Excel (.xlsx)" },
+  { id: "export_csv", label: "CSV (.csv)" },
+  { id: "export_ods", label: "OpenDocument (.ods)" },
+  { id: "export_sql", label: "SQL (.sql)" },
+]);
+
 function VaultSidebar({ category, section, onCategory, onNavigate, t }) {
+  const [openMenu, setOpenMenu] = useState(null);
+  const utilityRef = useRef(null);
+
+  useEffect(() => {
+    if (!openMenu) return undefined;
+    const onPointerDown = (event) => {
+      if (utilityRef.current && !utilityRef.current.contains(event.target)) {
+        setOpenMenu(null);
+      }
+    };
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setOpenMenu(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [openMenu]);
+
+  const pickAction = (actionId) => {
+    setOpenMenu(null);
+    onNavigate(actionId);
+  };
+
   return <aside className="gv-sidebar">
     <div className="gv-brand"><span className="gv-brand-mark">AV</span><div><strong>ANIMEVAULT</strong><small>{t("COLLECTION SYSTEM")}</small></div></div>
     <span className="gv-nav-label">{t("OVERVIEW")}</span>
@@ -372,16 +482,53 @@ function VaultSidebar({ category, section, onCategory, onNavigate, t }) {
     </button>)}
     <div className="gv-sidebar-spacer" />
     <button type="button" className="gv-nav" onClick={() => onNavigate("recommendations")}><i>✧</i>{t("Recommendations")}</button>
-    <div className="gv-utility"><button type="button" onClick={() => onNavigate("import")}>{t("Import")}</button><button type="button" onClick={() => onNavigate("export")}>{t("Export")}</button></div>
+    <div className="gv-utility" ref={utilityRef}>
+      {openMenu && (
+        <div className="gv-utility-menu" role="menu" aria-label={openMenu === "export" ? t("Export format") : t("Import format")}>
+          {(openMenu === "export" ? EXPORT_FORMATS : IMPORT_FORMATS).map((fmt) => (
+            <button key={fmt.id} type="button" role="menuitem" onClick={() => pickAction(fmt.id)}>
+              {t(fmt.label)}
+            </button>
+          ))}
+        </div>
+      )}
+      <button type="button" aria-haspopup="menu" aria-expanded={openMenu === "import"} onClick={() => setOpenMenu((cur) => (cur === "import" ? null : "import"))}>{t("Import")}</button>
+      <button type="button" aria-haspopup="menu" aria-expanded={openMenu === "export"} onClick={() => setOpenMenu((cur) => (cur === "export" ? null : "export"))}>{t("Export")}</button>
+    </div>
     <button type="button" className="gv-settings" onClick={() => onNavigate("settings")}><i>⚙</i>{t("Settings")}</button>
     <div className="gv-sidebar-status"><span />{t("LOCAL ARCHIVE ACTIVE")}</div>
   </aside>;
 }
 
-function VaultHeader({ title, count, onAdd, onSettings, t }) {
+function VaultHeader({ title, count, sidebarHidden, onToggleSidebar, topbarHidden, onToggleTopbar, onAdd, onSettings, t }) {
   return <header className="gv-header">
-    <div className="gv-crumb"><span>VAULT</span><i>/</i><strong>{title}</strong></div>
-    <div className="gv-header-actions"><span className="gv-entry-count"><b>{count}</b> {t("entries")}</span>
+    <div className="gv-header-left">
+      <button
+        type="button"
+        className="gv-chrome-toggle"
+        aria-pressed={sidebarHidden}
+        aria-label={sidebarHidden ? t("Show sidebar") : t("Hide sidebar")}
+        title={sidebarHidden ? t("Show sidebar") : t("Hide sidebar")}
+        onClick={onToggleSidebar}
+      >
+        {sidebarHidden ? "☰" : "◧"}
+      </button>
+      <div className="gv-crumb"><span>VAULT</span><i>/</i><strong>{title}</strong></div>
+    </div>
+    <div className="gv-header-actions">
+      {onToggleTopbar && (
+        <button
+          type="button"
+          className="gv-chrome-toggle"
+          aria-pressed={topbarHidden}
+          aria-label={topbarHidden ? t("Show topbar") : t("Hide topbar")}
+          title={topbarHidden ? t("Show topbar") : t("Hide topbar")}
+          onClick={onToggleTopbar}
+        >
+          {topbarHidden ? "▾" : "▴"}
+        </button>
+      )}
+      <span className="gv-entry-count"><b>{count}</b> {t("entries")}</span>
       <button className="gv-add" type="button" onClick={onAdd}><span>＋</span>{t("Add media")}</button>
       <button className="gv-settings-button" type="button" aria-label={t("Settings")} onClick={onSettings}>⚙</button>
     </div>

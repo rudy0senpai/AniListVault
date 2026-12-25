@@ -294,11 +294,15 @@ class LibraryBridge(QObject):
         self._owner = owner
         self._records: dict[str, Any] = {}
         self._cards: list[dict[str, Any]] = []
-        self._library_json = "[]"
+        self._card_index: dict[str, int] = {}
+        self._library_json: str | None = "[]"
         self._selected: set[str] = set()
         self._selection_mode = False
         self._card_menu: QMenu | None = None
         self._card_menu_record: Any = None
+        self._dashboard_revision = 0
+        self._dashboard_source_id: int | None = None
+        self._dashboard_cache: dict[tuple[int, str], str] = {}
 
     def replace_library(self, records: list[Any]) -> None:
         """Synchronize the visible library, using targeted updates when possible."""
@@ -316,8 +320,9 @@ class LibraryBridge(QObject):
 
         self._records = new_records
         self._cards = cards
+        self._card_index = {card["id"]: idx for idx, card in enumerate(cards)}
         self._selected.intersection_update(self._records)
-        self._library_json = json.dumps(self._cards, ensure_ascii=False)
+        self._library_json = None
         self._owner._on_web_selection_changed(self.selected_records())
         self.selectionChanged.emit(len(self._selected))
 
@@ -346,14 +351,35 @@ class LibraryBridge(QObject):
                     ensure_ascii=False,
                 ))
 
+        self._dashboard_revision += 1
+        self._dashboard_cache.clear()
         self.dashboardChanged.emit()
 
     def update_record(self, record: Any) -> None:
-        """Update one cached record without leaving stale category keys."""
+        """Update one cached record in O(1) when its key is unchanged; rekey otherwise."""
+        new_card = to_card(record)
+        new_id = new_card["id"]
+        idx = self._card_index.get(new_id)
+        if idx is not None and type(self._records.get(new_id)) is type(record):
+            previous_card = self._cards[idx]
+            self._records[new_id] = record
+            self._cards[idx] = new_card
+            self._library_json = None
+            self._dashboard_revision += 1
+            self._dashboard_cache.clear()
+            if previous_card != new_card:
+                self.libraryChanged.emit(json.dumps(
+                    {"type": "upsert", "item": new_card},
+                    ensure_ascii=False,
+                ))
+            self.dashboardChanged.emit()
+            return
+
+        # Key changed (e.g., category changed) or brand-new record: full resync
+        # guarantees no stale category keys remain in the frontend.
         records = list(self._records.values())
         record_id = _value(record, "id")
         matched = False
-
         for index, current in enumerate(records):
             same_record = current is record
             same_database_row = (
@@ -365,12 +391,8 @@ class LibraryBridge(QObject):
                 records[index] = record
                 matched = True
                 break
-
         if not matched:
             records.append(record)
-
-        # Reuse the synchronization path so category changes and ordering
-        # changes cannot leave stale records or keys in the frontend.
         self.replace_library(records)
 
     @Slot(str, result=str)
@@ -380,16 +402,32 @@ class LibraryBridge(QObject):
             from animevault.ui.dashboard_stats import build_dashboard, normalize_dashboard_filters
             filters = normalize_dashboard_filters(filters)
             media_cache = getattr(self._owner, "_media_cache", None)
+            source_id = id(media_cache) if media_cache is not None else None
+            if source_id != self._dashboard_source_id:
+                self._dashboard_source_id = source_id
+                self._dashboard_revision += 1
+                self._dashboard_cache.clear()
+            cache_key = (
+                self._dashboard_revision,
+                json.dumps(filters, sort_keys=True, ensure_ascii=False),
+            )
+            cached = self._dashboard_cache.get(cache_key)
+            if cached is not None:
+                return cached
             records = (
                 [*media_cache[0], *media_cache[1]]
                 if media_cache is not None
                 else list(self._records.values())
             )
-            return json.dumps(
+            payload = json.dumps(
                 build_dashboard(dashboard_records(records), filters),
                 ensure_ascii=False,
                 default=str,
             )
+            if len(self._dashboard_cache) >= 32:
+                self._dashboard_cache.pop(next(iter(self._dashboard_cache)))
+            self._dashboard_cache[cache_key] = payload
+            return payload
         except Exception as exc:
             logger.exception("Dashboard data request failed")
             return json.dumps({"error": str(exc), "updatedAt": None}, ensure_ascii=False)
@@ -428,6 +466,8 @@ class LibraryBridge(QObject):
 
     @Slot()
     def refreshDashboard(self) -> None:
+        self._dashboard_revision += 1
+        self._dashboard_cache.clear()
         self.dashboardChanged.emit()
 
     @Slot(result=str)
@@ -551,6 +591,8 @@ class LibraryBridge(QObject):
 
     @Slot(result=str)
     def getLibrary(self) -> str:
+        if self._library_json is None:
+            self._library_json = json.dumps(self._cards, ensure_ascii=False)
         return self._library_json
 
     @Slot(str)
