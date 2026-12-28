@@ -931,7 +931,7 @@ export default function Settings({ bridge, onApply, onClose, onAction, version =
                   <Switch checked={d.cardEffects.tierEvolution} label={t("Tier evolution")}
                     onChange={(v) => setCardEffect("tierEvolution", v)} />
                 </Row>
-                <Row label={t("Tier sound effects")} hint={t("Play a short synthesized cue; off by default")}>
+                <Row label={t("Tier sound effects")} hint={t("Play subtle synthesized cues for card flips, pulls, opens, and tier changes; off by default")}>
                   <Switch checked={d.cardEffects.sound} label={t("Tier sound effects")}
                     onChange={(v) => setCardEffect("sound", v)} />
                 </Row>
