@@ -19,6 +19,18 @@ function TopBarSurface() {
 
 function SettingsSurfaceRoot() {
   const { bridge } = useLibrary();
+  useEffect(() => {
+    const prevHtmlBg = document.documentElement.style.background;
+    const prevBodyBg = document.body.style.background;
+    document.documentElement.style.background = "transparent";
+    document.body.style.background = "transparent";
+    document.documentElement.classList.add("av-settings-document");
+    return () => {
+      document.documentElement.style.background = prevHtmlBg;
+      document.body.style.background = prevBodyBg;
+      document.documentElement.classList.remove("av-settings-document");
+    };
+  }, []);
   return <SettingsSurface
     bridge={bridge}
     onApply={() => {}}
