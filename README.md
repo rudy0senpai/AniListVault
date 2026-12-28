@@ -112,11 +112,11 @@ python -m pip install -e ".[dev]"
 
 This step is required on a fresh clone, because the compiled assets are not stored in Git.
 
+Run from the repository root (builds both the main Library UI and the Recommendations UI):
+
 ```bash
-cd src/animevault/ui/web
 npm ci
 npm run build
-cd ../../../..
 ```
 
 ### 4. Launch

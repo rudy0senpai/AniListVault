@@ -791,6 +791,8 @@ class AnimeWebView(QWebEngineView):
             url.setQuery(query)
             self.page().setBackgroundColor(QColor(0, 0, 0, 0))
             self.setStyleSheet("background: transparent;")
+        else:
+            self.page().setBackgroundColor(QColor("#0b1020"))
         self.setUrl(url)
         from PySide6.QtWebEngineCore import QWebEngineScript
         js_error = QWebEngineScript()

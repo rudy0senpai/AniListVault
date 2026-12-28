@@ -139,11 +139,11 @@ class VideoBackground(QWidget):
         self._player: Optional[_VideoPlayer] = None
         self._status = "starting"
         self._effects_reduced = False
+        self._has_first_frame = False
         self._ambient_phase = 0.0
         self._ambient_timer = QTimer(self)
         self._ambient_timer.setInterval(100)
         self._ambient_timer.timeout.connect(self._advance_ambient)
-        self._ambient_timer.start()
 
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
@@ -165,7 +165,12 @@ class VideoBackground(QWidget):
     # ── Slots ──────────────────────────────────────────────────────
 
     def _on_frame(self, pixmap: QPixmap) -> None:
+        if self._has_first_frame:
+            return
+        self._has_first_frame = True
         self._pixmap = pixmap
+        if self._player is not None:
+            self._player.set_paused(True)
         self.update()
 
     def _on_failed(self, reason: str) -> None:
@@ -179,14 +184,11 @@ class VideoBackground(QWidget):
         return self._status
 
     def set_effects_reduced(self, reduced: bool) -> None:
-        """Pause decorative video and remove its glow while effects are reduced."""
+        """Pause decorative video and keep the ambient timer stopped."""
         self._effects_reduced = bool(reduced)
+        self._ambient_timer.stop()
         if self._player is not None:
-            self._player.set_paused(self._effects_reduced)
-        if self._effects_reduced:
-            self._ambient_timer.stop()
-        elif not self._ambient_timer.isActive():
-            self._ambient_timer.start()
+            self._player.set_paused(self._effects_reduced or self._has_first_frame)
         self.update()
 
     def shutdown(self) -> None:

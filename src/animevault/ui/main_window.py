@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import json
+import re
 
 logger = logging.getLogger(__name__)
 from collections import Counter
@@ -96,6 +97,19 @@ SORT_OPTIONS = [
     ("Progress", "progress"),
     ("Episodes / Chapters", "episodes"),
 ]
+
+
+def _web_bundle_is_complete(bundle: Path) -> bool:
+    """Return True only when *bundle* and every local ``./`` asset it references exist."""
+    if not bundle.is_file():
+        return False
+    try:
+        html = bundle.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return False
+    refs = re.findall(r"""(?:src|href)=["'](\./[^"'?#]+)(?:[?#][^"']*)?["']""", html)
+    base_dir = bundle.parent
+    return all((base_dir / rel[2:]).is_file() for rel in refs)
 
 
 class MainWindow(QMainWindow):
@@ -210,7 +224,7 @@ class MainWindow(QMainWindow):
 
         dev_url = os.environ.get("ANIMEVAULT_DEV_URL", "").strip()
         web_dist = Path(__file__).parent / "web" / "dist" / "index.html"
-        if dev_url or web_dist.is_file():
+        if dev_url or _web_bundle_is_complete(web_dist):
             try:
                 from animevault.ui.web_view import AnimeWebView, LibraryBridge
                 self._web_view_class = AnimeWebView
@@ -280,7 +294,7 @@ class MainWindow(QMainWindow):
         self._library_surface.addWidget(self._grid)
         dev_url = os.environ.get("ANIMEVAULT_DEV_URL", "").strip()
         web_dist = Path(__file__).parent / "web" / "dist" / "index.html"
-        if dev_url or web_dist.is_file():
+        if dev_url or _web_bundle_is_complete(web_dist):
             try:
                 from animevault.ui.web_view import AnimeWebView
                 self._web_view_class = AnimeWebView
@@ -297,7 +311,7 @@ class MainWindow(QMainWindow):
         if self._web_view is None:
             fallback_reason = (
                 "WebView bundle missing"
-                if not dev_url and not web_dist.is_file()
+                if not dev_url and not _web_bundle_is_complete(web_dist)
                 else "WebView initialization failed"
             )
             self._log_native_renderer(web_dist, fallback_reason)
@@ -1696,34 +1710,41 @@ class MainWindow(QMainWindow):
         dialog = QDialog(self)
         dialog.setObjectName("settingsPanelDialog")
         dialog.setWindowTitle("Settings")
-        dialog.resize(960, 700)
+        dialog.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        dialog.setStyleSheet("QDialog#settingsPanelDialog { background: transparent; border: none; }")
+        dialog.resize(1040, 740)
 
-        # React web view for the LiquidGlass settings UI
+        # React web view for the standalone LiquidGlass settings panel
         from animevault.ui.web_view import AnimeWebView
 
-        self._settings_view = AnimeWebView(self, bridge=panel.bridge, surface="settings")
+        self._settings_view = AnimeWebView(dialog, bridge=panel.bridge, surface="settings")
         self._settings_view.setObjectName("settingsGlassView")
         self._settings_view.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self._settings_view.setStyleSheet("background: transparent;")
+        self._settings_view.page().setBackgroundColor(QColor(0, 0, 0, 0))
         panel.bridge.closeRequested.connect(dialog.reject)
 
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         layout.addWidget(self._settings_view)
 
-        # Settings are applied by the React surface after the Python bridge confirms success.
-        # Keep a native Close button as a fallback if the web surface is unavailable.
-        action_bar = QHBoxLayout()
-        action_bar.setContentsMargins(8, 8, 8, 8)
-        close_btn = QPushButton("Close")
-        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setMinimumWidth(100)
-        close_btn.clicked.connect(dialog.reject)
-        action_bar.addStretch(1)
-        action_bar.addWidget(close_btn)
-        layout.addLayout(action_bar)
+        # Center over the main window so the translucent panel frames cleanly.
+        frame = dialog.frameGeometry()
+        frame.moveCenter(self.frameGeometry().center())
+        dialog.move(frame.topLeft())
+
+        # Keep the main Gacha/Classic WebView presenting smoothly while the modal opens.
+        def _refresh_parent_surface() -> None:
+            self.update()
+            if self._web_view is not None:
+                self._web_view.update()
 
         self._apply_native_localization(dialog)
+        QTimer.singleShot(0, _refresh_parent_surface)
         dialog.exec()
+        QTimer.singleShot(0, _refresh_parent_surface)
 
     def _on_clear_cache(self) -> None:
         """Handle cache clearing."""
