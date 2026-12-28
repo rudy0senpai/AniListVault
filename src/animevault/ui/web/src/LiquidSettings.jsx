@@ -186,10 +186,11 @@ function load(bridge) {
 
 /* ================================== CSS ================================== */
 const CSS = `
-.sv{--sv-blur:24px;--sv-a:.4;position:relative;display:flex;flex-direction:column;gap:12px;padding:14px;width:100%;max-width:1080px;
-  height:min(740px,calc(100vh - 32px));margin:0 auto;border-radius:38px;overflow:hidden;isolation:isolate;font-size:14px;
-  background:radial-gradient(115% 100% at 0% 0%,rgba(var(--acc),.13),transparent 54%),radial-gradient(95% 110% at 100% 100%,rgba(var(--sec),.12),transparent 58%),linear-gradient(145deg,rgba(var(--bgc),.97),rgba(var(--bgc),.91));
-  color:rgb(var(--txt));border:1px solid rgba(255,255,255,.2);border-top-color:rgba(255,255,255,.48);box-shadow:inset 0 1px 1px rgba(255,255,255,.22),0 40px 80px -30px rgba(0,0,0,.8);}
+.sv{--sv-blur:24px;--sv-a:.28;position:relative;display:flex;flex-direction:column;gap:14px;padding:16px;width:100%;max-width:1080px;
+  height:min(740px,calc(100vh - 16px));margin:0 auto;border-radius:36px;overflow:hidden;isolation:isolate;font-size:14px;
+  background:rgba(var(--bgc),.15);
+  backdrop-filter:blur(calc(var(--sv-blur) * .75)) saturate(1.65);-webkit-backdrop-filter:blur(calc(var(--sv-blur) * .75)) saturate(1.65);
+  color:rgb(var(--txt));border:1px solid rgba(255,255,255,.18);border-top-color:rgba(255,255,255,.42);box-shadow:inset 0 1px 1px rgba(255,255,255,.22),0 28px 64px -24px rgba(0,0,0,.62);}
 .sv *{box-sizing:border-box;}
 .sv .lg{--lg-accent:var(--acc);--lg-violet:var(--sec);}
 .sv .lg-btn{color:rgba(var(--txt),.92);}
@@ -197,17 +198,17 @@ const CSS = `
 .sv .lg-btn::before{backdrop-filter:blur(calc(var(--sv-blur) * .6)) saturate(1.8);-webkit-backdrop-filter:blur(calc(var(--sv-blur) * .6)) saturate(1.8);}
 .sv--light .lg-btn--danger{color:#b4233b;}
 
-.sv-orb{position:absolute;z-index:-1;border-radius:50%;filter:blur(70px);pointer-events:none;animation:sv-drift 16s ease-in-out infinite alternate;}
+.sv-orb{position:absolute;z-index:-1;border-radius:50%;filter:blur(70px);opacity:.42;pointer-events:none;animation:sv-drift 16s ease-in-out infinite alternate;}
 .sv-orb--a{width:380px;height:380px;left:-60px;top:-80px;background:rgba(var(--acc),.45);}
 .sv-orb--b{width:460px;height:460px;right:-120px;top:20%;background:rgba(var(--sec),.4);animation-duration:21s;animation-delay:-6s;}
 .sv-orb--c{width:360px;height:360px;left:35%;bottom:-170px;background:rgba(var(--acc),.28);animation-duration:18s;animation-delay:-3s;}
 .sv--light .sv-orb{opacity:.55;}
 @keyframes sv-drift{to{transform:translate(60px,40px) scale(1.15)}}
 
-.sv-glass{background:linear-gradient(150deg,rgba(255,255,255,.13),rgba(255,255,255,0) 42%),rgba(var(--surf),var(--sv-a));
-  backdrop-filter:blur(var(--sv-blur)) saturate(1.8);-webkit-backdrop-filter:blur(var(--sv-blur)) saturate(1.8);
-  border:1px solid rgba(255,255,255,.19);border-top-color:rgba(255,255,255,.38);border-radius:30px;
-  box-shadow:inset 0 1px 1px rgba(255,255,255,.5),inset 0 -12px 22px rgba(var(--sec),.07),0 20px 40px -22px rgba(0,0,0,.7);}
+.sv-glass{background:linear-gradient(150deg,rgba(255,255,255,.16),rgba(255,255,255,.02) 44%),rgba(var(--surf),var(--sv-a));
+  backdrop-filter:blur(var(--sv-blur)) saturate(1.9);-webkit-backdrop-filter:blur(var(--sv-blur)) saturate(1.9);
+  border:1px solid rgba(255,255,255,.22);border-top-color:rgba(255,255,255,.46);border-radius:30px;
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.52),inset 0 -12px 24px rgba(var(--sec),.08),0 18px 36px -20px rgba(0,0,0,.55);}
 
 /* AnimeVault accessible light settings contrast */
 .sv--light .sv-navitem,
@@ -245,7 +246,7 @@ const CSS = `
 .sv-exp-card:hover{transform:translateY(-2px);border-color:rgba(var(--acc),.68);}
 .sv-exp-card[aria-pressed="true"]{border-color:rgba(var(--acc),.95);box-shadow:0 0 0 2px rgba(var(--acc),.18),inset 0 1px rgba(255,255,255,.28);}
 .sv-exp-card small{color:rgba(var(--txt),.7);font-size:12px;}
-.sv--gacha{background:radial-gradient(120% 100% at 0% 0%,rgba(var(--acc),.16),transparent 50%),radial-gradient(90% 110% at 100% 100%,rgba(var(--sec),.12),transparent 55%),linear-gradient(145deg,rgba(var(--bgc),.98),rgba(var(--surf),.96));}
+.sv--gacha{background:radial-gradient(120% 100% at 0% 0%,rgba(var(--acc),.14),transparent 52%),radial-gradient(90% 110% at 100% 100%,rgba(var(--sec),.11),transparent 56%),rgba(var(--bgc),.15);}
 .sv--gacha .sv-title{letter-spacing:.09em;text-transform:uppercase;}
 .sv--gacha .sv-glass{border-radius:18px;border-color:rgba(var(--txt),.2);border-top-color:rgba(var(--sec),.55);box-shadow:0 16px 38px rgba(0,0,0,.26),inset 0 1px rgba(255,255,255,.1);}
 .sv--gacha .sv-h3{letter-spacing:.08em;text-transform:uppercase;color:rgb(var(--sec));}
@@ -930,7 +931,7 @@ export default function Settings({ bridge, onApply, onClose, onAction, version =
                   <Switch checked={d.cardEffects.tierEvolution} label={t("Tier evolution")}
                     onChange={(v) => setCardEffect("tierEvolution", v)} />
                 </Row>
-                <Row label={t("Tier sound effects")} hint={t("Play a short synthesized cue; off by default")}>
+                <Row label={t("Tier sound effects")} hint={t("Play subtle synthesized cues for card flips, pulls, opens, and tier changes; off by default")}>
                   <Switch checked={d.cardEffects.sound} label={t("Tier sound effects")}
                     onChange={(v) => setCardEffect("sound", v)} />
                 </Row>

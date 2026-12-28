@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import GachaDashboard from "./GachaDashboard.jsx";
 import { GachaCard } from "./GachaCard.jsx";
 import { GACHA_CATEGORIES, filterAndSortItems } from "./gachaVaultLogic.mjs";
+import { playFlipSound, playOpenSound, playPullAllSound, playResetSound, playRevealSound } from "./soundEffects.js";
 import "./gacha-vault.css";
 
 const SAVED_VIEWS_KEY = "animevault.gachaVault.savedViews.v1";
@@ -188,11 +189,17 @@ export default function GachaVault({
     if (view.category && view.category !== category) setCategoryView(view.category);
     bridge?.searchLibrary?.(view.query || "", Boolean(view.naturalSearch));
   };
-  const toggleFlip = useCallback((id) => {
+  const soundEnabled = Boolean(cardEffects?.sound);
+
+  const toggleFlip = useCallback((id, tier = "") => {
     if (!id) return;
     setFaceDownIds((before) => {
       const after = new Set(before);
       const flippingUp = after.has(id);
+      if (soundEnabled) {
+        if (flippingUp) playRevealSound(tier);
+        else playFlipSound();
+      }
       if (flippingUp) {
         after.delete(id);
         setRevealingIds((rev) => new Set(rev).add(id));
@@ -207,19 +214,21 @@ export default function GachaVault({
       }
       return after;
     });
-  }, []);
+  }, [soundEnabled]);
 
   const resetCards = useCallback(() => {
     clearPullTimers();
+    if (soundEnabled) playResetSound();
     const ids = visibleItems.map(idOf).filter(Boolean);
     setRevealingIds(new Set());
     setFaceDownIds(new Set(ids));
-  }, [clearPullTimers, visibleItems]);
+  }, [clearPullTimers, visibleItems, soundEnabled]);
 
   const pullAll = useCallback(() => {
     clearPullTimers();
     const ids = visibleItems.map(idOf).filter(Boolean);
     if (!ids.length) return;
+    if (soundEnabled) playPullAllSound();
     setRevealingIds(new Set());
     setFaceDownIds(new Set(ids));
     const staggerLimit = Math.min(ids.length, 16);
@@ -410,8 +419,8 @@ export default function GachaVault({
                   cardEffects={cardEffects}
                   motionAllowed={motionAllowed}
                   t={t}
-                  onToggleFlip={() => toggleFlip(key)}
-                  onOpen={() => onOpen?.(item)}
+                  onToggleFlip={() => toggleFlip(key, item.tier)}
+                  onOpen={() => { if (soundEnabled) playOpenSound(); onOpen?.(item); }}
                   onSelect={() => toggleSelected(item)}
                   onMenu={() => bridge?.showMenu?.(key)}
                   onEdit={() => bridge?.editRecord?.(key)}
