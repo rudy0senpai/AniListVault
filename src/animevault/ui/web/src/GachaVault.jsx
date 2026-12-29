@@ -39,8 +39,11 @@ const completeOf = (item) => {
 export default function GachaVault({
   items = [], bridge, ready = false, onOpen, page = "library", onPageChange = () => {},
   t = (value) => value, language = "en", dateFormat = "DD/MM/YYYY", showProgress = true,
-  cardEffects = {}, motionAllowed = true, tierRevealId = null,
+  cardEffects = {}, motionAllowed = true, tierRevealId = null, view = "Grid",
 }) {
+  const requestedView = String(view || "Grid").toLowerCase();
+  const viewMode = requestedView === "list" ? "List" : requestedView === "compact" ? "Compact" : "Grid";
+  const dataView = requestedView === "list" ? "list" : requestedView === "compact" ? "compact" : "grid";
   const [category, setCategory] = useState("anime");
   const [section, setSection] = useState("library");
   const [query, setQuery] = useState("");
@@ -281,7 +284,7 @@ export default function GachaVault({
 
   const shellClass = `gv-shell${sidebarHidden ? " is-sidebar-hidden" : ""}${topbarHidden ? " is-topbar-hidden" : ""}`;
 
-  if (page === "dashboard") return <div className={shellClass} data-motion={motionAllowed ? "on" : "off"}>
+  if (page === "dashboard") return <div className={shellClass} data-motion={motionAllowed ? "on" : "off"} data-view={dataView}>
     {!sidebarHidden && <VaultSidebar category={category} section="dashboard" onCategory={setCategoryView} onNavigate={navigate} t={t} />}
     <main className="gv-main">
       <VaultHeader
@@ -303,8 +306,8 @@ export default function GachaVault({
     </main>
   </div>;
 
-  return <div className={shellClass} data-motion={motionAllowed ? "on" : "off"}>
-    {!sidebarHidden && <VaultSidebar category={category} section={section} onCategory={setCategoryView} onNavigate={navigate} t={t} />}
+  return <div className={shellClass} data-motion={motionAllowed ? "on" : "off"} data-view={dataView}>
+      {!sidebarHidden && <VaultSidebar category={category} section={section} onCategory={setCategoryView} onNavigate={navigate} t={t} />}
     <main className="gv-main">
       <VaultHeader
         title={title}
@@ -385,7 +388,7 @@ export default function GachaVault({
             <div><span className="gv-eyebrow">{t(section === "discover" ? "LOCAL DISCOVERY" : "YOUR INVENTORY")}</span>
               <h2>{t(GACHA_CATEGORIES.find((entry) => entry.id === category)?.label || "Anime")} <b>{visibleItems.length}</b></h2></div>
             <div className="gv-selection-actions">
-              {visibleItems.length > 0 && <div className="gv-pull-controls">
+              {visibleItems.length > 0 && viewMode === "Grid" && <div className="gv-pull-controls">
                 <button type="button" className="gv-pull-btn" onClick={pullAll}>{t("Pull All")}</button>
                 <button type="button" className="gv-reset-btn" onClick={resetCards}>{t("Reset")}</button>
               </div>}
@@ -402,30 +405,32 @@ export default function GachaVault({
           {!ready ? <div className="gv-empty" role="status"><span className="gv-loader" />{t("Loading your collection…")}</div>
             : visibleItems.length === 0 ? <div className="gv-empty"><span className="gv-empty-mark">◇</span><h3>{t("No entries match this view")}</h3><p>{t("Adjust a filter or add media to your library.")}</p><button type="button" onClick={() => bridge?.menuAction?.("add_media")}>{t("Add media")}</button></div>
               : <>
-                <div className="gv-card-grid gvc-grid">{renderedItems.map((item, idx) => {
-                const key = idOf(item) || `${item.title}-${idx}`;
-                return <GachaCard
-                  key={key}
-                  item={item}
-                  index={idx}
-                  category={category}
-                  cover={coverOf(item)}
-                  completed={completeOf(item)}
-                  flipped={!faceDownIds.has(key)}
-                  revealing={revealingIds.has(key) || String(tierRevealId) === key}
-                  selected={selected.has(key)}
-                  selectionMode={selectionMode}
-                  showProgress={showProgress}
-                  cardEffects={cardEffects}
-                  motionAllowed={motionAllowed}
-                  t={t}
-                  onToggleFlip={() => toggleFlip(key, item.tier)}
-                  onOpen={() => { if (soundEnabled) playOpenSound(); onOpen?.(item); }}
-                  onSelect={() => toggleSelected(item)}
-                  onMenu={() => bridge?.showMenu?.(key)}
-                  onEdit={() => bridge?.editRecord?.(key)}
-                />;
-              })}</div>
+                              <div className="gv-card-grid gvc-grid" data-view={dataView}>{renderedItems.map((item, idx) => {
+                              const key = idOf(item) || `${item.title}-${idx}`;
+                              const openCard = () => { if (soundEnabled) playOpenSound(); onOpen?.(item); };
+                              return <GachaCard
+                                key={key}
+                                item={item}
+                                index={idx}
+                                category={category}
+                                cover={coverOf(item)}
+                                completed={completeOf(item)}
+                                flipped={viewMode === "Grid" ? !faceDownIds.has(key) : false}
+                                revealing={viewMode === "Grid" ? (revealingIds.has(key) || String(tierRevealId) === key) : false}
+                                selected={selected.has(key)}
+                                selectionMode={selectionMode}
+                                showProgress={showProgress}
+                                cardEffects={cardEffects}
+                                motionAllowed={motionAllowed}
+                                view={viewMode}
+                                t={t}
+                                onToggleFlip={viewMode === "Grid" ? () => toggleFlip(key, item.tier) : openCard}
+                                onOpen={openCard}
+                                onSelect={() => toggleSelected(item)}
+                                onMenu={() => bridge?.showMenu?.(key)}
+                                onEdit={() => bridge?.editRecord?.(key)}
+                              />;
+                            })}</div>
                 {hasMoreCards && <div className="gv-load-more" ref={sentinelRef}>
                   <button type="button" className="gv-reset-btn" onClick={() => setVisibleCount((count) => Math.min(visibleItems.length, count + CARD_WINDOW_STEP))}>
                     {t("Show more")} ({renderedItems.length} / {visibleItems.length})

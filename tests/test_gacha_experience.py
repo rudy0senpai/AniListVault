@@ -183,3 +183,17 @@ def test_gacha_surface_styles_are_responsive_and_reduce_motion_aware():
     assert "@media (prefers-reduced-motion: reduce)" in source
     assert not any(line.startswith("+") for line in source.splitlines())
     assert not re.search(r"font:[^;]*\s+inherit(?:!important)?", source)
+
+
+def test_gacha_vault_uses_saved_view_and_front_facing_non_grid_modes():
+    root = Path(__file__).parents[1] / "src/animevault/ui/web/src"
+    app = (root / "App.jsx").read_text(encoding="utf-8")
+    vault = (root / "GachaVault.jsx").read_text(encoding="utf-8")
+    card = (root / "GachaCard.jsx").read_text(encoding="utf-8")
+    css = (root / "gacha-cards.css").read_text(encoding="utf-8")
+    assert 'view={preferences.view || "Grid"}' in app
+    assert 'const dataView = requestedView === "list" ? "list" : requestedView === "compact" ? "compact" : "grid";' in vault
+    assert "data-view={String(view).toLowerCase()}" in card
+    assert 'isFlatView ? t("Activate to open details")' in card
+    assert '.gvc-card[data-view="compact"] .gvc-crest' in css
+    assert '.gvc-card[data-view="list"] .gvc-plate' in css

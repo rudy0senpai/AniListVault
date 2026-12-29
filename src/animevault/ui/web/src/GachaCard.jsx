@@ -13,15 +13,14 @@ const text = (value) => String(value ?? "").trim();
 
 export function TierCrest({ tier }) {
   const key = normalizeTierKey(tier);
-  if (!key) return null;
-  const winged = key === "SSS" || key === "SS";
-  const lenClass = key.length >= 3 ? "l3" : key.length === 2 ? "l2" : "";
-  return (
-    <div className={`gvc-crest${winged ? " w" : ""}${lenClass ? ` ${lenClass}` : ""}`} data-t={key} aria-hidden="true">
-      <span className="gvc-hex" />
-      <em>{key}</em>
-    </div>
-  );
+    if (!key) return null;
+    const lenClass = key.length >= 3 ? "l3" : key.length === 2 ? "l2" : "";
+    return (
+      <div className={`gvc-crest${lenClass ? ` ${lenClass}` : ""}`} data-t={key} aria-hidden="true">
+        <span className="gvc-hex" />
+        <em>{key}</em>
+      </div>
+    );
 }
 
 export function TierStarRating({ tier }) {
@@ -183,33 +182,36 @@ export const GachaCard = memo(function GachaCard({
   selectionMode,
   showProgress,
   cardEffects,
-  motionAllowed = true,
-  t,
-  onToggleFlip,
-  onOpen,
-  onSelect,
-  onMenu,
-  onEdit,
-}) {
-  const cardRef = useRef(null);
-  const tierKey = normalizeTierKey(item?.tier);
-  const title = text(item?.title) || t("Untitled media");
-  const fav = Boolean(item?.favorite ?? item?.isFavorite ?? item?.is_favorite);
-  const holographic = cardEffects?.holographic !== false;
+    motionAllowed = true,
+    view = "Grid",
+    t,
+    onToggleFlip,
+    onOpen,
+    onSelect,
+    onMenu,
+    onEdit,
+  }) {
+    const cardRef = useRef(null);
+    const tierKey = normalizeTierKey(item?.tier);
+    const title = text(item?.title) || t("Untitled media");
+    const fav = Boolean(item?.favorite ?? item?.isFavorite ?? item?.is_favorite);
+    const holographic = cardEffects?.holographic !== false;
+    const isFlatView = view !== "Grid";
+    const isFlipped = isFlatView ? false : flipped;
 
-  const handlePointerMove = useCallback((event) => {
-    if (!motionAllowed) return;
-    const el = cardRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    const x = (event.clientX - r.left) / r.width;
-    const y = (event.clientY - r.top) / r.height;
-    el.style.setProperty("--ry", `${((x - 0.5) * 18).toFixed(2)}deg`);
-    el.style.setProperty("--rx", `${((0.5 - y) * 14).toFixed(2)}deg`);
-    el.style.setProperty("--mx", `${(x * 100).toFixed(1)}%`);
-    el.style.setProperty("--my", `${(y * 100).toFixed(1)}%`);
-  }, [motionAllowed]);
+    const handlePointerMove = useCallback((event) => {
+      if (!motionAllowed || isFlatView) return;
+      const el = cardRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const x = (event.clientX - r.left) / r.width;
+      const y = (event.clientY - r.top) / r.height;
+      el.style.setProperty("--ry", `${((x - 0.5) * 18).toFixed(2)}deg`);
+      el.style.setProperty("--rx", `${((0.5 - y) * 14).toFixed(2)}deg`);
+      el.style.setProperty("--mx", `${(x * 100).toFixed(1)}%`);
+      el.style.setProperty("--my", `${(y * 100).toFixed(1)}%`);
+    }, [motionAllowed, isFlatView]);
 
   const handlePointerLeave = useCallback(() => {
     const el = cardRef.current;
@@ -234,12 +236,13 @@ export const GachaCard = memo(function GachaCard({
   return (
     <article
       ref={cardRef}
-      className={`gvc-card${flipped ? " up" : ""}${revealing ? " is-revealing" : ""}${selected ? " is-selected" : ""}${fav ? " has-fav" : ""}`}
-      data-t={tierKey}
-      tabIndex={0}
-      role="button"
-      aria-pressed={flipped}
-      aria-label={`${title}${tierKey ? `, tier ${tierKey}` : ""}. ${t("Activate to flip")}`}
+      className={`gvc-card${isFlipped ? " up" : ""}${isFlatView ? "" : (revealing ? " is-revealing" : "")}${selected ? " is-selected" : ""}${fav ? " has-fav" : ""}`}
+            data-t={tierKey}
+            data-view={String(view).toLowerCase()}
+            tabIndex={0}
+            role="button"
+            aria-pressed={isFlatView ? undefined : flipped}
+            aria-label={`${title}${tierKey ? `, tier ${tierKey}` : ""}. ${isFlatView ? t("Activate to open details") : t("Activate to flip")}`}
       onClick={onToggleFlip}
       onKeyDown={handleKeyDown}
       onPointerMove={handlePointerMove}

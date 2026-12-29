@@ -459,9 +459,10 @@ export default function App() {
 
   if (experienceId === "gacha-vault") return <div className="av-experience-gacha" lang={language} dir={rtl ? "rtl" : "ltr"}>
     <GachaVault items={items} bridge={bridge} ready={ready} onOpen={setOpen}
-      page={page} onPageChange={setPage} t={t} language={language} dateFormat={dateFormat}
-      showProgress={preferences.progress !== false} cardEffects={cardEffects}
-      motionAllowed={motionAllowed} tierRevealId={tierRevealId} />
+          page={page} onPageChange={setPage} t={t} language={language} dateFormat={dateFormat}
+          showProgress={preferences.progress !== false} cardEffects={cardEffects}
+          motionAllowed={motionAllowed} tierRevealId={tierRevealId}
+          view={preferences.view || "Grid"} />
           {open && <GachaDetail item={open} onClose={onClose} t={t} bridge={bridge} />}
     {tierEvolution && <TierEvolution event={tierEvolution} onClose={dismissTierEvolution} t={t} />}
   </div>;

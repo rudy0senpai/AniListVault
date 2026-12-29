@@ -304,8 +304,8 @@
   right: 3px;
   top: 6px;
   z-index: 6;
-  width: 58px;
-  height: 62px;
+  width: 60px;
+  height: 64px;
   display: grid;
   place-items: center;
   filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .6));
@@ -313,8 +313,11 @@
 
 .gvc-hex {
   position: absolute;
-  inset: 6px 8px;
-  clip-path: polygon(50% 0, 100% 24%, 100% 76%, 50% 100%, 0 76%, 0 24%);
+  inset: 3px 5px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  clip-path: polygon(0 0, 100% 0, 100% 70%, 86% 100%, 14% 100%, 0 70%);
   background: linear-gradient(160deg, var(--c1), var(--c2));
 }
 
@@ -333,19 +336,18 @@
   background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, .85) 50%, transparent 60%) -120% 0 / 250% 100% no-repeat;
 }
 
-.gvc-crest.w::before,
-.gvc-crest.w::after {
+.gvc-crest::before {
   content: "";
   position: absolute;
-  top: 4px;
-  width: 16px;
-  height: 30px;
+  top: -5px;
+  left: 50%;
+  width: 24px;
+  height: 11px;
+  transform: translateX(-50%);
   background: linear-gradient(var(--c1), var(--c2));
-  clip-path: polygon(100% 0, 0 18%, 40% 50%, 0 70%, 100% 100%);
+  clip-path: polygon(0 100%, 0 40%, 18% 0, 34% 22%, 50% 0, 66% 22%, 82% 0, 100% 40%, 100% 100%);
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .6));
 }
-
-.gvc-crest.w::before { left: -4px; }
-.gvc-crest.w::after { right: -4px; transform: scaleX(-1); }
 
 .gvc-crest em {
   position: relative;
@@ -642,4 +644,308 @@
 .gv-shell[data-motion="off"] .gvc-card *::after {
   animation: none !important;
   transition: none !important;
+}
+
+/* ---- List / Compact front-facing layouts ---- */
+.gv-shell[data-view="grid"] .gv-card-grid,
+.gv-shell[data-view="list"] .gv-card-grid,
+.gv-shell[data-view="compact"] .gv-card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+  gap: 14px 12px;
+}
+.gv-shell[data-view="grid"] .gv-card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 26px 20px;
+  justify-items: center;
+  align-items: start;
+}
+.gv-shell[data-view="list"] .gv-card-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.gv-shell[data-view="compact"] .gv-card-grid {
+  max-width: 760px;
+  margin-inline: auto;
+}
+
+.gvc-card[data-view="grid"] .gvc-front { padding: 0; }
+.gvc-card[data-view="grid"] .gvc-crest {
+  right: calc(5% + 6px);
+  bottom: calc(27% + 6px);
+  top: auto;
+  width: 60px;
+  height: 64px;
+}
+
+/* ---------- LIST ---------- */
+.gvc-card[data-view="list"] {
+  width: 100%;
+  max-width: none;
+  aspect-ratio: auto;
+  height: 182px;
+  min-height: 182px;
+  perspective: 1200px;
+}
+.gvc-card[data-view="list"] .gvc-tilt,
+.gvc-card[data-view="list"] .gvc-inner,
+.gvc-card[data-view="list"] .gvc-face,
+.gvc-card[data-view="list"] .gvc-front {
+  position: relative;
+  inset: auto;
+  height: 100%;
+  transform: none;
+  transition: none;
+}
+.gvc-card[data-view="list"] .gvc-back,
+.gvc-card[data-view="list"] .gvc-ring {
+  display: none;
+}
+.gvc-card[data-view="list"] .gvc-front {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.gvc-card[data-view="list"] .gvc-win {
+  position: relative;
+  left: 0;
+  right: auto;
+  top: 0;
+  bottom: 0;
+  width: 42%;
+  flex: 0 0 42%;
+  height: calc(100% - 20px);
+  margin: 10px 0 10px 10px;
+  border-radius: 9px;
+}
+.gvc-card[data-view="list"] .gvc-plate {
+  position: relative;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  height: calc(100% - 20px);
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 10px 10px 10px 0;
+  padding: 10px 12px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.gvc-card[data-view="list"] .gvc-plate h3 {
+  font-size: 15px;
+  line-height: 1.15;
+  padding-right: 64px;
+  -webkit-line-clamp: 1;
+}
+.gvc-card[data-view="list"] .gvc-meta {
+  font-size: 10.5px;
+}
+.gvc-card[data-view="list"] .gvc-bar {
+  height: 5px;
+  flex: 0 0 auto;
+}
+.gvc-card[data-view="list"] .gvc-plate-foot {
+  flex: 0 0 auto;
+}
+.gvc-card[data-view="list"] .gvc-crest {
+  right: calc(58% + 6px);
+  bottom: 4px;
+  top: auto;
+  width: 54px;
+  height: 58px;
+}
+.gvc-card[data-view="list"] .gvc-crest em { font-size: 22px; }
+.gvc-card[data-view="list"] .gvc-crest.l3 em { font-size: 18px; }
+.gvc-card[data-view="list"] .gvc-crest.l2 em { font-size: 20px; }
+.gvc-card[data-view="list"] .gvc-card-actions {
+  right: 12px;
+  top: 12px;
+  bottom: auto;
+}
+.gvc-card[data-view="list"] .gvc-card-menu {
+  right: 12px;
+  top: 44px;
+  bottom: auto;
+  opacity: 1;
+}
+.gvc-card[data-view="list"]:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .45), 0 0 0 1px var(--c1);
+}
+
+/* ---------- COMPACT ---------- */
+.gvc-card[data-view="compact"] {
+  width: 100%;
+  max-width: none;
+  aspect-ratio: auto;
+  height: 184px;
+  min-height: 184px;
+  perspective: 900px;
+}
+.gvc-card[data-view="compact"] .gvc-tilt,
+.gvc-card[data-view="compact"] .gvc-inner,
+.gvc-card[data-view="compact"] .gvc-face,
+.gvc-card[data-view="compact"] .gvc-front {
+  position: relative;
+  inset: auto;
+  height: 100%;
+  transform: none;
+  transition: none;
+}
+.gvc-card[data-view="compact"] .gvc-back,
+.gvc-card[data-view="compact"] .gvc-ring {
+  display: none;
+}
+.gvc-card[data-view="compact"] .gvc-front {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.gvc-card[data-view="compact"] .gvc-win {
+  position: relative;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: auto;
+  width: 100%;
+  flex: 0 0 76px;
+  height: 76px;
+  margin: 0;
+  border-radius: 12px 12px 0 0;
+  border-bottom: 1px solid var(--c1);
+  overflow: hidden;
+}
+.gvc-card[data-view="compact"] .gvc-plate {
+  position: relative;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  height: auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 12px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0;
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  background: linear-gradient(180deg, #0f1330, var(--plate));
+}
+.gvc-card[data-view="compact"] .gvc-plate h3 {
+  font-size: 13px;
+  line-height: 1.1;
+  padding: 0 62px 0 0;
+  -webkit-line-clamp: 1;
+}
+.gvc-card[data-view="compact"] .gvc-meta {
+  font-size: 8.5px;
+  gap: 4px;
+  padding-right: 34px;
+}
+.gvc-card[data-view="compact"] .gvc-meta span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gvc-card[data-view="compact"] .gvc-bar {
+  height: 4px;
+  flex: 0 0 auto;
+  margin: 1px 0 0;
+}
+.gvc-card[data-view="compact"] .gvc-plate-foot {
+  flex: 0 0 auto;
+  padding-right: 0;
+  margin-top: 0;
+}
+.gvc-card[data-view="compact"] .gvc-stars {
+  font-size: 8.5px;
+  letter-spacing: 1px;
+}
+.gvc-card[data-view="compact"] .gvc-no {
+  font-size: 7.5px;
+}
+.gvc-card[data-view="compact"] .gvc-crest {
+  right: 10px;
+  bottom: calc(100% - 82px);
+  top: auto;
+  width: 46px;
+  height: 50px;
+}
+.gvc-card[data-view="compact"] .gvc-crest::before {
+  top: -4px;
+  width: 20px;
+  height: 9px;
+}
+.gvc-card[data-view="compact"] .gvc-crest em { font-size: 14px; }
+.gvc-card[data-view="compact"] .gvc-crest.l3 em { font-size: 11px; }
+.gvc-card[data-view="compact"] .gvc-crest.l2 em { font-size: 13px; }
+.gvc-card[data-view="compact"] .gvc-chip {
+  font-size: 7.5px;
+  padding: 2px 6px;
+  left: 6px;
+  top: 6px;
+}
+.gvc-card[data-view="compact"] .gvc-fav {
+  font-size: 13px;
+  left: 6px;
+  bottom: 6px;
+}
+.gvc-card[data-view="compact"] .gvc-complete-chip {
+  font-size: 7px;
+  left: 18px;
+  bottom: 6px;
+  padding: 1px 4px;
+}
+.gvc-card[data-view="compact"] .gvc-card-actions {
+  right: 10px;
+  top: calc(76px + 8px);
+  bottom: auto;
+  gap: 3px;
+}
+.gvc-card[data-view="compact"] .gvc-card-open,
+.gvc-card[data-view="compact"] .gvc-card-edit {
+  width: 22px;
+  height: 20px;
+  background: rgba(5, 10, 24, .78);
+  border-color: rgba(255, 255, 255, .28);
+  backdrop-filter: blur(4px);
+}
+.gvc-card[data-view="compact"] .gvc-card-open svg,
+.gvc-card[data-view="compact"] .gvc-card-edit svg {
+  width: 12px;
+  height: 12px;
+}
+.gvc-card[data-view="compact"] .gvc-card-menu {
+  right: 10px;
+  top: calc(76px + 34px);
+  bottom: auto;
+  width: 22px;
+  height: 20px;
+  opacity: 1;
+  background: rgba(5, 10, 24, .82);
+  border-color: rgba(255, 255, 255, .28);
+  backdrop-filter: blur(4px);
+}
+.gvc-card[data-view="compact"]:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, .45), 0 0 0 1px var(--c1);
+}
+
+@media (max-width: 720px) {
+  .gvc-card[data-view="list"] { min-height: 164px; }
+  .gvc-card[data-view="list"] .gvc-plate h3 { font-size: 13px; }
+  .gvc-card[data-view="compact"] { min-height: 154px; }
+  .gvc-card[data-view="compact"] .gvc-plate h3 { font-size: 10px; }
 }
