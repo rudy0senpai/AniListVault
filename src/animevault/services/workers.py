@@ -33,6 +33,14 @@ from animevault.services.import_tree import EntryNode, FetchScheduler, ImportTre
 from animevault.services.poster import download_poster
 from animevault.services.providers.base import AnimeMetadata
 from animevault.services.search import SearchService
+from animevault.franchise import (
+    build_cards,
+    fetch_chain,
+    load_cache,
+    resolve_anilist_id,
+    resolve_mal_to_anilist,
+    save_cache,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +69,78 @@ class SearchWorker(QThread):
         except Exception as exc:
             logger.exception("Error in SearchWorker for %r", self._query)
             self.search_error.emit(str(exc))
+
+
+class FranchiseFetchWorker(QThread):
+    """Resolve AniList IDs, fetch relation chains and build grouped cards.
+
+    Runs entirely off the GUI thread.  On any network/GraphQL failure it emits
+    the library as individual cards (ungrouped) and carries the error message;
+    the existing relations cache is left intact for the next attempt.
+    """
+
+    cardsReady = Signal(list, str)
+    progress = Signal(int, int, str)
+
+    def __init__(
+        self,
+        records: list,
+        cache_path: str | Path | None = None,
+        parent=None,
+        *,
+        max_retries: int = 3,
+        rate_limit_retries: int = 3,
+    ) -> None:
+        super().__init__(parent)
+        self._records = list(records)
+        self._cache_path = str(cache_path) if cache_path is not None else None
+        self._max_retries = max_retries
+        self._rate_limit_retries = rate_limit_retries
+
+    def run(self) -> None:
+        import requests
+
+        self.progress.emit(0, max(1, len(self._records)), "Fetching franchise relations")
+        try:
+            cache = load_cache(self._cache_path)
+            session = requests.Session()
+            try:
+                mal_mapping = resolve_mal_to_anilist(
+                    self._records,
+                    session=session,
+                    max_retries=self._max_retries,
+                    rate_limit_retries=self._rate_limit_retries,
+                )
+                ids = [
+                    resolve_anilist_id(record, mal_mapping)
+                    for record in self._records
+                ]
+                fetch_chain(
+                    [value for value in ids if value is not None],
+                    cache,
+                    session=session,
+                    max_retries=self._max_retries,
+                    rate_limit_retries=self._rate_limit_retries,
+                )
+                save_cache(cache, self._cache_path)
+                cards = build_cards(
+                    self._records,
+                    cache,
+                    mal_to_anilist=mal_mapping,
+                )
+                self.cardsReady.emit(cards, "")
+            finally:
+                session.close()
+        except Exception as exc:
+            logger.exception("Franchise relation fetch failed")
+            # Keep old cache on disk, but do not let stale relations group the
+            # current library after a network failure.
+            try:
+                ungrouped = build_cards(self._records, {}, mal_to_anilist={})
+                self.cardsReady.emit(ungrouped, str(exc))
+            except Exception as build_exc:
+                logger.exception("Could not build ungrouped franchise cards")
+                self.cardsReady.emit([], f"{exc} ({build_exc})")
 
 
 class _BatchNodeTracker:

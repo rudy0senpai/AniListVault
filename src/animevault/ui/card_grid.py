@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QGridLayout, QScrollArea, QWidget
+from PySide6.QtWidgets import QGridLayout, QScrollArea, QVBoxLayout, QWidget
 
 from animevault.ui.scroll_animation import ScrollRevealArea
 
@@ -49,6 +49,40 @@ class CardGrid(ScrollRevealArea):
 
         self._cards: list = []
         self._columns = 0
+        self._view_mode = "Grid"
+        self._min_card_width = MIN_CARD_WIDTH
+
+    def set_view_mode(self, mode: str) -> None:
+        """Switch between grid, compact grid, and list layouts."""
+        mode = mode if mode in {"Grid", "List", "Compact"} else "Grid"
+        if mode == self._view_mode:
+            return
+        self._view_mode = mode
+        self._min_card_width = 220 if mode == "Compact" else MIN_CARD_WIDTH
+
+        old_layout = self._layout
+        for card in self._cards:
+            old_layout.removeWidget(card)
+        self._host.setLayout(None)
+
+        if mode == "List":
+            layout = QVBoxLayout(self._host)
+            layout.setContentsMargins(16, 8, 16, 20)
+            layout.setSpacing(8)
+            for card in self._cards:
+                layout.addWidget(card)
+            self._columns = 1
+        else:
+            layout = QGridLayout(self._host)
+            layout.setContentsMargins(16, 8, 16, 20)
+            layout.setSpacing(10 if mode == "Compact" else GRID_V_SPACING)
+            columns = self._column_count_for_width(self.viewport().width())
+            for index, card in enumerate(self._cards):
+                layout.addWidget(card, index // columns, index % columns)
+            self._columns = columns
+
+        self._layout = layout
+        self._host.adjustSize()
 
     # ── Content ────────────────────────────────────────────────────
 
@@ -83,7 +117,7 @@ class CardGrid(ScrollRevealArea):
         if width <= 0:
             return 1
         usable = width - self._layout.contentsMargins().left() - self._layout.contentsMargins().right()
-        per_card = MIN_CARD_WIDTH + GRID_H_SPACING
+        per_card = self._min_card_width + GRID_H_SPACING
         columns = int(usable // per_card)
         return max(1, columns)
 
@@ -94,6 +128,12 @@ class CardGrid(ScrollRevealArea):
         if not force and columns == self._columns:
             return
         self._columns = columns
+
+        if self._view_mode == "List":
+            for card in self._cards:
+                self._layout.addWidget(card)
+            self._host.adjustSize()
+            return
 
         # Detach everything so the grid can be rebuilt without deleting.
         for card in self._cards:

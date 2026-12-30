@@ -1,31 +1,35 @@
-"""Native PySide6 Liquid Bubble top bar for AnimeVault.
+"""Native PySide6 top bar for the Classic Library.
 
-This is a self-contained replacement for the existing desktop top-area widgets:
-dynamic summary strip, action toolbar, and search/filter row. The host application owns brand/category navigation.
-It deliberately has no React, JavaScript, QWebChannel, or web-engine dependency.
+The layout follows the approved Classic Mode mockup: a utility bar with a
+collapse control, a primary row of actions and live summary pills, a divider,
+a filter row (search, search mode, status, type, sort, view, advanced),
+a collapsible advanced bar, and a dynamic caption.
 
-Integration overview:
-    topbar = LiquidBubbleTopBar(..., parent=main_window)
-    topbar.category_changed.connect(main_window._on_category_changed)
-    topbar.add_requested.connect(main_window._on_add)
-    topbar.search_changed.connect(main_window._on_search_changed)
-    ...
-
-See README.md in this package for the complete signal-to-handler mapping.
+All values come from the application's live models.  There is no mock count
+data at runtime.  Filter and sort changes use the existing handlers in
+``MainWindow``; this module adds no backend endpoints.
 """
 
 from __future__ import annotations
 
+from html import escape
 from typing import Iterable, Mapping, Sequence
 
-from animevault.ui.theme import get_theme, apply_theme, Theme
-from PySide6.QtGui import QAction, QColor, QFont, QPainter, QLinearGradient, QBrush, QPen, QRadialGradient, QPainterPath
-from PySide6.QtCore import Qt, Signal, QSize, Property, QPropertyAnimation, QEasingCurve
+from animevault.media_types import (
+    MEDIA_MANGA,
+    MEDIA_MANHUA,
+    MEDIA_MANHWA,
+    is_literature,
+    status_labels,
+)
+from animevault.models.anime import VALID_STATUSES
+from animevault.tiers import TIERS
+from PySide6.QtCore import QPropertyAnimation, QEasingCurve, Qt, QTimer, Signal
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QFrame,
-    QGraphicsDropShadowEffect,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -47,224 +51,334 @@ DEFAULT_CATEGORIES = {
 
 DEFAULT_SUMMARY_FIELDS = (
     ("anime_total", "Anime"),
-    ("anime_watching", "Watching"),
+    ("anime_watching", "Watching/Reading"),
     ("anime_completed", "Completed"),
-    ("anime_planned", "Plan to Watch"),
+    ("anime_planned", "Plan to watch/Read"),
     ("manga_total", "Manga"),
     ("manhwa_total", "Manhwa"),
     ("manhua_total", "Manhua"),
 )
 
+SUMMARY_FIELDS_BY_CATEGORY = {
+    "anime": (
+        ("anime_total", "Anime"),
+        ("anime_watching", "Watching"),
+        ("anime_completed", "Complete"),
+        ("anime_planned", "Plan to watch"),
+    ),
+    "manga": (
+        ("manga_total", "Manga"),
+        ("manga_reading", "Reading"),
+        ("manga_completed", "Complete"),
+        ("manga_planned", "Plan to read"),
+    ),
+    "manhwa": (
+        ("manhwa_total", "Manhwa"),
+        ("manhwa_reading", "Reading"),
+        ("manhwa_completed", "Complete"),
+        ("manhwa_planned", "Plan to read"),
+    ),
+    "manhua": (
+        ("manhua_total", "Manhua"),
+        ("manhua_reading", "Reading"),
+        ("manhua_completed", "Complete"),
+        ("manhua_planned", "Plan to read"),
+    ),
+}
+
+SUMMARY_META_BY_CATEGORY = {
+    "anime": {
+        "anime_total": ("reset", "All"),
+        "anime_watching": ("status", "watching"),
+        "anime_completed": ("status", "completed"),
+        "anime_planned": ("status", "plan_to_watch"),
+    },
+    "manga": {
+        "manga_total": ("category", MEDIA_MANGA),
+        "manga_reading": ("status", "watching"),
+        "manga_completed": ("status", "completed"),
+        "manga_planned": ("status", "plan_to_watch"),
+    },
+    "manhwa": {
+        "manhwa_total": ("category", MEDIA_MANHWA),
+        "manhwa_reading": ("status", "watching"),
+        "manhwa_completed": ("status", "completed"),
+        "manhwa_planned": ("status", "plan_to_watch"),
+    },
+    "manhua": {
+        "manhua_total": ("category", MEDIA_MANHUA),
+        "manhua_reading": ("status", "watching"),
+        "manhua_completed": ("status", "completed"),
+        "manhua_planned": ("status", "plan_to_watch"),
+    },
+}
+
+STATUS_ORDER = ("watching", "plan_to_watch", "completed", "dropped", "on_hold")
+STATUS_LABELS = {
+    "watching": "Watching/Reading",
+    "plan_to_watch": "Plan to watch/Read",
+    "completed": "Completed",
+    "dropped": "Dropped",
+    "on_hold": "On Hold",
+}
+
+ANIME_TYPE_OPTIONS = (
+    ("All", "all"),
+    ("TV", "TV"),
+    ("OVA", "OVA"),
+    ("ONA", "ONA"),
+    ("Movie", "MOVIE"),
+    ("Special", "SPECIAL"),
+    ("Music", "MUSIC"),
+)
+
+LITERATURE_TYPE_OPTIONS = {
+    MEDIA_MANGA: (
+        ("All", "all"),
+        ("Manga", "MANGA"),
+        ("Novel", "NOVEL"),
+        ("One Shot", "ONE_SHOT"),
+    ),
+    MEDIA_MANHWA: (
+        ("All", "all"),
+        ("Manhwa", "MANHWA"),
+        ("Novel", "NOVEL"),
+        ("One Shot", "ONE_SHOT"),
+    ),
+    MEDIA_MANHUA: (
+        ("All", "all"),
+        ("Manhua", "MANHUA"),
+        ("Novel", "NOVEL"),
+        ("One Shot", "ONE_SHOT"),
+    ),
+}
+
+DEFAULT_SORT_OPTIONS = (
+    ("A-Z", "title"),
+    ("Z-A", "title_desc"),
+    ("Tier", "tier"),
+    ("Episode/Chapter", "episodes"),
+    ("Release year", "year"),
+    ("Progress", "progress"),
+    ("Recent Added", "added"),
+    ("Recent updated", "updated"),
+)
+
 PALETTE = {
-    "base": "#101522",
-    "surface": "#151e30",
-    "surface_hi": "#1d2940",
-    "surface_hover": "#26344d",
-    "border": "#35455f",
-    "border_soft": "#52617a",
-    "mint": "#72e6d0",
-    "mint_hi": "#a0f5e7",
-    "mint_text": "#082b2a",
-    "violet": "#c3a0ff",
-    "pink": "#ff9eaf",
-    "text": "#f1f4fb",
-    "muted": "#9eacc3",
-    "disabled": "#64718a",
+    "bg_top": "#131b2b",
+    "bg_bottom": "#0f1521",
+    "button": "#171f2e",
+    "button_hover": "#1e293b",
+    "input": "#0d131f",
+    "input_focus": "#0e1624",
+    "menu": "#131c2e",
+    "text": "#f8fafc",
+    "muted": "#94a3b8",
+    "dim": "#64748b",
+    "border": "rgba(148, 163, 184, 36)",
+    "border_soft": "rgba(148, 163, 184, 64)",
+    "border_strong": "rgba(148, 163, 184, 90)",
+    "emerald": "#10b981",
+    "emerald_hi": "#2dd4bf",
+    "emerald_ink": "#042f2e",
+    "blue": "#3b82f6",
+    "purple": "#8b5cf6",
+    "teal": "#2dd4bf",
 }
 
 
+def _coerce_options(options: Iterable[str | tuple[str, str]]) -> list[tuple[str, str]]:
+    """Normalize ``("Label", "value")`` pairs and plain labels."""
+    result: list[tuple[str, str]] = []
+    for item in options:
+        if isinstance(item, (tuple, list)) and len(item) == 2:
+            result.append((str(item[0]), str(item[1])))
+        else:
+            result.append((str(item), str(item)))
+    return result or [("All", "all")]
+
+
 class BubbleButton(QToolButton):
-    """Native 3D bubble button with animated hover lift and cursor-following sheen."""
-    def __init__(self, text: str, *, variant: str = "normal", parent: QWidget | None = None):
+    """Flat, reference-styled action button with an optional menu arrow."""
+
+    def __init__(
+        self,
+        text: str,
+        *,
+        variant: str = "normal",
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setText(text)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        self.setMinimumHeight(40)
-        self.setMaximumHeight(46)
+        self.setMinimumHeight(38)
+        self.setMaximumHeight(42)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setProperty("bubbleVariant", variant)
-        self._hover = 0.0
-        self._press = 0.0
-        self._mouse_pos = None
-        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-        self.setStyleSheet("QToolButton { background: transparent; border: 0; padding: 0; }")
-        self._hover_anim = QPropertyAnimation(self, b"hoverProgress", self)
-        self._hover_anim.setDuration(230)
-        self._hover_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._press_anim = QPropertyAnimation(self, b"pressProgress", self)
-        self._press_anim.setDuration(110)
-        self._press_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(18)
-        shadow.setOffset(0, 4)
-        shadow.setColor(QColor(0, 0, 0, 105))
-        self.setGraphicsEffect(shadow)
-        self._shadow = shadow
-        self.setMinimumWidth(max(72, self.fontMetrics().horizontalAdvance(text) + 34))
-
-        # Subscribe to theme changes so the button recolours immediately.
-        self._theme = get_theme()
-        self._theme.changed.connect(self._on_theme_changed)
+        self.setStyleSheet(_button_qss(variant))
 
 
-    def _on_theme_changed(self) -> None:
-        self._update_shadow_colours()
-        self.update()
-
-    def _update_shadow_colours(self) -> None:
-        theme = get_theme()
-        self._shadow.setColor(_lerp_color(QColor(0, 0, 0, 105), theme.accent_secondary, self._hover))
-
-    def getHoverProgress(self): return self._hover
-    def setHoverProgress(self, value):
-        self._hover = float(value)
-        self._shadow.setBlurRadius(18 + 9 * self._hover)
-        self._shadow.setOffset(0, 4 + 2 * self._hover)
-        self.update()
-    hoverProgress = Property(float, getHoverProgress, setHoverProgress)
-
-    def getPressProgress(self): return self._press
-    def setPressProgress(self, value):
-        self._press = float(value)
-        self.update()
-    pressProgress = Property(float, getPressProgress, setPressProgress)
-
-    def enterEvent(self, event):
-        self._hover_anim.stop()
-        self._hover_anim.setStartValue(self._hover)
-        self._hover_anim.setEndValue(1.0)
-        self._hover_anim.start()
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        self._hover_anim.stop()
-        self._hover_anim.setStartValue(self._hover)
-        self._hover_anim.setEndValue(0.0)
-        self._hover_anim.start()
-        self._mouse_pos = None
-        super().leaveEvent(event)
-
-    def mouseMoveEvent(self, event):
-        self._mouse_pos = event.position().toPoint()
-        self.update()
-        super().mouseMoveEvent(event)
-
-    def mousePressEvent(self, event):
-        self._press_anim.stop()
-        self._press_anim.setStartValue(self._press)
-        self._press_anim.setEndValue(1.0)
-        self._press_anim.start()
-        super().mousePressEvent(event)
-
-    def mouseReleaseEvent(self, event):
-        self._press_anim.stop()
-        self._press_anim.setStartValue(self._press)
-        self._press_anim.setEndValue(0.0)
-        self._press_anim.start()
-        super().mouseReleaseEvent(event)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = self.rect().adjusted(2, 3, -2, -4)
-        rect.translate(0, -round(self._hover * 2.0 - self._press * 1.5))
-        radius = min(22.0, rect.height() / 2.0)
-        variant = self.property("bubbleVariant") or "normal"
-        colors = {
-            "normal": (QColor(245,239,226,82), QColor(94,86,83,190), QColor(39,39,48,230), QColor(255,245,224,150)),
-            "primary": (QColor(235,255,215,225), QColor(151,177,105,230), QColor(72,96,54,245), QColor(255,255,225,235)),
-            "danger": (QColor(230,170,177,200), QColor(133,75,88,230), QColor(73,40,53,245), QColor(255,214,215,190)),
-            "icon": (QColor(245,239,226,95), QColor(95,83,89,190), QColor(37,37,48,235), QColor(255,245,224,175)),
+def _button_qss(variant: str) -> str:
+    common = f"""
+    QToolButton {{
+        color: {PALETTE['text']};
+        background: {PALETTE['button']};
+        border: 1px solid {PALETTE['border']};
+        border-radius: 10px;
+        padding: 8px 14px;
+        min-height: 22px;
+        font-size: 12px;
+        font-weight: 600;
+    }}
+    QToolButton:hover {{
+        background: {PALETTE['button_hover']};
+        border-color: {PALETTE['border_soft']};
+    }}
+    QToolButton:pressed {{
+        background: #0f1521;
+    }}
+    QToolButton:checked {{
+        background: rgba(30, 58, 138, 72);
+        border: 1px solid #4a7ec7;
+        color: #ffffff;
+    }}
+    QToolButton:disabled {{
+        color: rgba(148, 163, 184, 140);
+        background: {PALETTE['button']};
+        border-color: rgba(148, 163, 184, 26);
+    }}
+    QToolButton::menu-indicator {{
+        width: 0;
+        image: none;
+    }}
+    """
+    if variant == "primary":
+        common += f"""
+        QToolButton {{
+            color: {PALETTE['emerald_ink']};
+            background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+                stop:0 #34d399, stop:1 {PALETTE['emerald']});
+            border: 1px solid rgba(45, 212, 191, 160);
+            font-weight: 750;
+        }}
+        QToolButton:hover {{
+            background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+                stop:0 #4ade80, stop:1 #34d399);
+        }}
+        QToolButton:pressed {{
+            background: #059669;
+        }}
+        """
+    elif variant == "danger":
+        common += """
+        QToolButton {
+            color: #ffd7dc;
+            background: #2a1a1f;
+            border: 1px solid rgba(248, 113, 113, 80);
         }
-        top, mid, bottom, edge = colors.get(variant, colors["normal"])
-        if not self.isEnabled():
-            top.setAlpha(35); mid.setAlpha(65); bottom.setAlpha(110); edge.setAlpha(45)
-        painter.setPen(QPen(QColor(0,0,0,90), 1))
-        painter.setBrush(QColor(10,12,20,65))
-        painter.drawRoundedRect(rect.adjusted(0,2,0,2), radius, radius)
-        grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        grad.setColorAt(0, top)
-        grad.setColorAt(.18, QColor(255,255,255,35 + int(35*self._hover)))
-        grad.setColorAt(.48, mid)
-        grad.setColorAt(1, bottom)
-        painter.setPen(QPen(edge, 1.15 + self._hover*.55))
-        painter.setBrush(grad)
-        painter.drawRoundedRect(rect, radius, radius)
-        shine = QRadialGradient(rect.left()+rect.width()*.27, rect.top()+rect.height()*.08, rect.width()*.72)
-        shine.setColorAt(0, QColor(255,255,255,105+int(75*self._hover)))
-        shine.setColorAt(.35, QColor(255,255,255,25+int(20*self._hover)))
-        shine.setColorAt(1, QColor(255,255,255,0))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(shine)
-        painter.drawRoundedRect(rect.adjusted(1,1,-1,-1), radius-1, radius-1)
-        if self._mouse_pos is not None and self.underMouse():
-            spot = QRadialGradient(self._mouse_pos, max(36, rect.width()*.55))
-            spot.setColorAt(0, QColor(255,255,255,95))
-            spot.setColorAt(1, QColor(255,255,255,0))
-            painter.setBrush(spot)
-            painter.drawRoundedRect(rect, radius, radius)
-        if self.isChecked():
-            painter.setPen(QPen(QColor(239,244,190,220), 2))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRoundedRect(rect.adjusted(2,2,-2,-2), radius-2, radius-2)
-        painter.setPen(QColor(255,250,239,245 if self.isEnabled() else 105))
-        painter.setFont(self.font())
-        text_rect = rect.adjusted(12,2,-12,-2)
-        if self.menu() is not None: text_rect.adjust(0,0,-7,0)
-        painter.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, self.text())
-        if self.menu() is not None:
-            cx, cy = rect.right()-12, rect.center().y()+1
-            painter.setPen(QPen(QColor(255,250,239,210),1.5))
-            painter.drawLine(cx-3,cy-2,cx,cy+1)
-            painter.drawLine(cx,cy+1,cx+3,cy-2)
-        painter.end()
+        QToolButton:hover {
+            background: #3b2026;
+            border-color: rgba(248, 113, 113, 140);
+        }
+        QToolButton:pressed {
+            background: #1f1216;
+        }
+        """
+    return common
 
 
 class SummaryPill(QFrame):
-    """Small KPI pill matching the compact summary strip in the reference."""
+    """Live count pill with an optional status colour and click filtering."""
 
-    def __init__(self, label: str, value: int | str = 0, parent: QWidget | None = None) -> None:
+    clicked = Signal(str, str)
+
+    def __init__(
+        self,
+        label: str,
+        value: int | str = 0,
+        parent: QWidget | None = None,
+        *,
+        kind: str = "neutral",
+        filter_key: str = "reset",
+        filter_value: str = "All",
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("BubbleSummaryPill")
         self.setMinimumWidth(142)
-        self.setMinimumHeight(39)
-        self._theme = get_theme()
-        self._theme.changed.connect(self._on_theme_changed)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(12, 5, 12, 5)
-        row.setSpacing(8)
-        self.value_label = QLabel(str(value))
-        self.value_label.setObjectName("BubbleSummaryValue")
-        self.value_label.setMinimumWidth(18)
-        self.caption_label = QLabel(label)
-        self.caption_label.setObjectName("BubbleSummaryCaption")
-        self.caption_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        row.addWidget(self.value_label)
-        row.addStretch(1)
-        row.addWidget(self.caption_label)
+        self.setMinimumHeight(44)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self._kind = kind
+        self._filter_key = filter_key
+        self._filter_value = filter_value
+        self.setToolTip(self._tooltip())
 
-    def _on_theme_changed(self) -> None:
-        self.update()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 5, 10, 5)
+        lay.setSpacing(1)
 
+        value_row = QHBoxLayout()
+        value_row.setContentsMargins(0, 0, 0, 0)
+        value_row.setSpacing(6)
+        dot = QLabel("●")
+        dot.setStyleSheet(
+            f"color: {self._dot_color()}; font-size: 13px; background: transparent; border: 0;"
+        )
+        self._value_label = QLabel(str(value))
+        self._value_label.setObjectName("BubbleSummaryValue")
+        self._value_label.setMinimumWidth(20)
+        self.value_label = self._value_label
+        value_row.addWidget(dot)
+        value_row.addWidget(self._value_label)
+        value_row.addStretch(1)
+        lay.addLayout(value_row)
+
+        self._caption_label = QLabel(label)
+        self._caption_label.setObjectName("BubbleSummaryCaption")
+        self._caption_label.setStyleSheet(
+            f"color: {PALETTE['muted']}; background: transparent; border: 0; font-size: 10px;"
+        )
+        for label_widget in (self._value_label, self._caption_label):
+            label_widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        lay.addWidget(self._caption_label)
+        self.caption_label = self._caption_label
+
+    def _dot_color(self) -> str:
+        return {
+            "blue": PALETTE["blue"],
+            "emerald": PALETTE["emerald"],
+            "purple": PALETTE["purple"],
+            "teal": PALETTE["teal"],
+        }.get(self._kind, PALETTE["muted"])
+
+    def _tooltip(self) -> str:
+        if self._filter_key == "category":
+            return f"Show {self._filter_value}"
+        if self._filter_key == "status":
+            return f"Filter by {self._filter_value}"
+        if self._filter_key == "type":
+            return f"Filter by type {self._filter_value}"
+        return "Reset all filters"
 
     def set_value(self, value: int | str) -> None:
-        self.value_label.setText(str(value))
+        self._value_label.setText(str(value))
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit(self._filter_key, self._filter_value)
+        super().mouseReleaseEvent(event)
 
 
 class LiquidBubbleTopBar(QFrame):
-    """Replaceable, all-Python AnimeVault top bar.
-
-    Signals are intentionally semantic rather than coupled to MainWindow, making
-    this widget straightforward to reuse or wire to existing handlers.
-    """
+    """Classic Library top bar with live counts, filters, and sorting."""
 
     category_changed = Signal(str)
+    category_requested = Signal(str)
     dashboard_requested = Signal()
     recommendations_requested = Signal()
     help_action = Signal(str)
-    tools_action = Signal(str)
     upload_action = Signal(str)
     export_action = Signal(str)
     delete_requested = Signal()
@@ -280,16 +394,18 @@ class LiquidBubbleTopBar(QFrame):
     status_changed = Signal(str)
     media_format_changed = Signal(str)
     sort_changed = Signal(str)
+    view_changed = Signal(str)
+    filters_reset = Signal()
 
     def __init__(
         self,
         *,
         categories: Mapping[str, str] | None = None,
         summary_fields: Sequence[tuple[str, str]] = DEFAULT_SUMMARY_FIELDS,
-        tier_options: Iterable[str] = ("All",),
-        status_options: Iterable[str] = ("All",),
-        format_options: Iterable[str] = ("All",),
-        sort_options: Sequence[tuple[str, str]] = (("Title A–Z", "title"),),
+        tier_options: Iterable[str | tuple[str, str]] = ("All", *TIERS),
+        status_options: Iterable[str | tuple[str, str]] | None = None,
+        format_options: Iterable[str | tuple[str, str]] | None = None,
+        sort_options: Sequence[tuple[str, str]] = DEFAULT_SORT_OPTIONS,
         initial_category: str = "anime",
         parent: QWidget | None = None,
     ) -> None:
@@ -298,38 +414,71 @@ class LiquidBubbleTopBar(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.categories = dict(categories or DEFAULT_CATEGORIES)
         self._summary_fields = tuple(summary_fields)
+        self._summary_meta = {
+            "anime_total": ("reset", "All"),
+            "anime_watching": ("status", "watching"),
+            "anime_completed": ("status", "completed"),
+            "anime_planned": ("status", "plan_to_watch"),
+            "manga_total": ("category", MEDIA_MANGA),
+            "manhwa_total": ("category", MEDIA_MANHWA),
+            "manhua_total": ("category", MEDIA_MANHUA),
+        }
         self._summary_pills: dict[str, SummaryPill] = {}
         self._current_category = initial_category
         self._search_mode = "standard"
+        self._current_view = "Grid"
+        self._advanced_open = False
+        self._collapsed = False
+        self._tier_options = _coerce_options(tier_options)
+        self._status_options = self._status_options_for(initial_category)
+        if status_options is not None:
+            self._status_options = _coerce_options(status_options)
+        self._format_options = self._type_options_for(initial_category)
+        if format_options is not None:
+            self._format_options = _coerce_options(format_options)
+        self._sort_options = _coerce_options(sort_options)
+
+        self._add_button: BubbleButton | None = None
+        self._search_field: QLineEdit | None = None
+        self._search_button: BubbleButton | None = None
+        self._search_mode_combo: QComboBox | None = None
+        self._tier_combo: QComboBox | None = None
+        self._status_combo: QComboBox | None = None
+        self._format_combo: QComboBox | None = None
+        self._sort_combo: QComboBox | None = None
         self._delete_button: BubbleButton | None = None
         self._selection_button: BubbleButton | None = None
         self._retry_button: BubbleButton | None = None
-        self._search_button: BubbleButton | None = None
-
-        # Subscribe to theme changes so the top bar recolours immediately.
-        self._theme = get_theme()
-        self._theme.changed.connect(self._on_theme_changed)
+        self._view_buttons: dict[str, QToolButton] = {}
+        self._sliders_button: QToolButton | None = None
+        self._advanced_bar: QWidget | None = None
+        self._caption_label: QLabel | None = None
+        self._toast: QLabel | None = None
+        self._toast_timer = QTimer(self)
+        self._toast_timer.setSingleShot(True)
+        self._toast_timer.timeout.connect(self._hide_toast)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(14, 8, 14, 9)
-        root.setSpacing(8)
+        root.setContentsMargins(14, 8, 14, 10)
+        root.setSpacing(0)
         self.setMinimumWidth(520)
 
-        root.addWidget(self._build_summary_row())
-        root.addWidget(self._build_actions_row())
-        root.addWidget(self._build_search_row(
-            tier_options=tier_options,
-            status_options=status_options,
-            format_options=format_options,
-            sort_options=sort_options,
-        ))
+        root.addWidget(self._build_utility_bar())
+        self._body_host = QWidget(self)
+        self._body_host.setObjectName("BubbleBodyHost")
+        self._body_layout = QVBoxLayout(self._body_host)
+        self._body_layout.setContentsMargins(0, 0, 0, 0)
+        self._body_layout.setSpacing(8)
+        root.addWidget(self._body_host, 1)
+        self._body_host.setMaximumHeight(100000)
 
-        # Public widget handles for straightforward MainWindow integration.
-        # These also allow an incremental migration of existing handlers that
-        # already expect the original controls to be present on MainWindow.
+        self._build_body()
+        self._build_toast()
         self.summary_pills = self._summary_pills
         self.add_button = self._add_button
         self.search_field = self._search_field
+        self.search_button = self._search_button
+        self.search_mode_combo = self._search_mode_combo
         self.tier_combo = self._tier_combo
         self.status_combo = self._status_combo
         self.format_combo = self._format_combo
@@ -337,213 +486,530 @@ class LiquidBubbleTopBar(QFrame):
         self.delete_button = self._delete_button
         self.select_button = self._selection_button
         self.retry_button = self._retry_button
-        self.search_mode_combo = self._search_mode_combo
-        self.search_button = self._search_button
-
         self.setStyleSheet(self.styleSheet() + _topbar_qss())
+
         self.set_category(initial_category)
+        self._set_collapsed(False, animate=False)
 
-    # ---- row builders -------------------------------------------------
+    # ── option vocabularies ───────────────────────────────────────
 
-    def _build_summary_row(self) -> QWidget:
-        """Dynamic KPI strip without branding or settings controls.
+    def _status_options_for(self, category: str) -> list[tuple[str, str]]:
+        labels = status_labels(category)
+        return [("All", "all")] + [(labels.get(key, STATUS_LABELS[key]), key) for key in STATUS_ORDER if key in VALID_STATUSES]
 
-        KPI labels and values are plain transparent text inside glass capsules.
-        Hosts can update values at runtime through set_summary().
-        """
+    def _type_options_for(self, category: str) -> list[tuple[str, str]]:
+        if is_literature(category):
+            return list(LITERATURE_TYPE_OPTIONS.get(category, LITERATURE_TYPE_OPTIONS[MEDIA_MANGA]))
+        return list(ANIME_TYPE_OPTIONS)
+
+    def _set_combo_options(
+        self,
+        combo: QComboBox,
+        options: Sequence[tuple[str, str]],
+        current_data: str | None,
+    ) -> None:
+        combo.blockSignals(True)
+        combo.clear()
+        for label, value in options:
+            combo.addItem(label, value)
+        index = combo.findData(current_data)
+        combo.setCurrentIndex(max(0, index))
+        combo.blockSignals(False)
+
+    @staticmethod
+    def _set_combo_data(combo: QComboBox, data: str | None) -> None:
+        if data is None:
+            return
+        index = combo.findData(data)
+        if index < 0:
+            index = combo.findText(str(data))
+        if index >= 0:
+            combo.setCurrentIndex(index)
+
+    # ── construction ──────────────────────────────────────────────
+
+    def _build_utility_bar(self) -> QWidget:
         host = QWidget(self)
-        host.setObjectName("BubbleSummaryRow")
+        host.setObjectName("BubbleUtilityBar")
         row = QHBoxLayout(host)
-        row.setContentsMargins(1, 0, 1, 0)
-        row.setSpacing(9)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addStretch(1)
+        collapse = QToolButton(host)
+        collapse.setObjectName("BubbleCollapseButton")
+        collapse.setText("Collapse")
+        collapse.setArrowType(Qt.ArrowType.DownArrow)
+        collapse.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        collapse.setCursor(Qt.CursorShape.PointingHandCursor)
+        collapse.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        collapse.clicked.connect(lambda: self._set_collapsed(not self._collapsed))
+        row.addWidget(collapse)
+        self._collapse_button = collapse
+        return host
 
-        scroll = QScrollArea(host)
-        scroll.setObjectName("BubbleSummaryScroll")
-        scroll.setWidgetResizable(True)
-        scroll.setFixedHeight(48)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    def _build_body(self) -> None:
+        self._body_layout.addWidget(self._build_primary_row())
+        divider = QWidget(self._body_host)
+        divider.setObjectName("BubbleDivider")
+        divider.setFixedHeight(1)
+        self._body_layout.addWidget(divider)
+        self._body_layout.addWidget(self._build_filter_row())
+        self._build_advanced_bar()
+        caption = QLabel(self._body_host)
+        caption.setObjectName("BubbleCaption")
+        caption.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        caption.setMinimumHeight(20)
+        caption.setText("Filters · Sort by <b>A-Z</b>")
+        self._caption_label = caption
+        self._body_layout.addWidget(caption)
+        self._update_caption()
 
-        content = QWidget()
-        content.setObjectName("BubbleSummaryContent")
-        layout = QHBoxLayout(content)
-        layout.setContentsMargins(1, 2, 5, 2)
-        layout.setSpacing(8)
+    def _build_summary_group(self) -> QWidget:
+        host = QWidget(self._body_host)
+        host.setObjectName("BubbleSummaryGroup")
+        row = QHBoxLayout(host)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
         for key, label in self._summary_fields:
-            pill = SummaryPill(label, 0, content)
+            filter_key, filter_value = self._summary_meta.get(key, ("reset", "All"))
+            if key == "anime_total":
+                kind = "neutral"
+            elif key.endswith("_total"):
+                kind = "teal"
+            elif key.endswith("_reading") or key.endswith("_watching"):
+                kind = "blue"
+            elif key.endswith("_completed"):
+                kind = "emerald"
+            elif key.endswith("_planned"):
+                kind = "purple"
+            else:
+                kind = "neutral"
+            pill = SummaryPill(
+                label,
+                0,
+                host,
+                kind=kind,
+                filter_key=filter_key,
+                filter_value=filter_value,
+            )
+            pill.clicked.connect(self._on_summary_clicked)
             self._summary_pills[key] = pill
-            layout.addWidget(pill)
-        layout.addStretch(1)
-        scroll.setWidget(content)
-        self._summary_scroll = scroll
-        row.addWidget(scroll, 1)
-
+            row.addWidget(pill)
         return host
 
     def _build_actions_row(self) -> QWidget:
-        host = QWidget()
+        host = QWidget(self._body_host)
         host.setObjectName("BubbleActionsRow")
         row = QHBoxLayout(host)
-        row.setContentsMargins(1, 0, 1, 0)
-        row.setSpacing(7)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
 
-        tools = self._make_menu_button("Tools", [
-            ("Library Dashboard", "dashboard"),
-            ("Fetch Missing Data", "fetch_missing"),
-            ("Refresh Anime Data", "refresh_all"),
-            (None, None),
-            ("Cloud Sync…", "cloud_sync"),
-        ], self.tools_action)
-        # Keep the generic tools_action signal while also exposing a dedicated
-        # dashboard signal for hosts that want to wire that destination directly.
-        if tools.menu() is not None and tools.menu().actions():
-            tools.menu().actions()[0].triggered.connect(self.dashboard_requested.emit)
-        row.addWidget(tools)
-
-        rec = BubbleButton("🎯  Recommendations", variant="primary", parent=host)
-        rec.setObjectName("primaryButton")
-        rec.setMinimumWidth(194)
-        rec.clicked.connect(self.recommendations_requested.emit)
-        row.addWidget(rec)
-
-        help_button = self._make_menu_button("About AnimeVault", [
-            ("Documentation (README)", "open_readme"),
-            ("Developer Profile", "developer_profile"),
-        ], self.help_action)
-        row.addWidget(help_button)
-        row.addSpacing(10)
-
-        upload = self._make_menu_button("⇧  Upload", [
-            ("Import Excel (.xlsx)…", "xlsx"),
-            ("Import CSV (.csv)…", "csv"),
-            ("Import SQL Dump (.sql)…", "sql"),
-        ], self.upload_action)
-        row.addWidget(upload)
-
-        export = self._make_menu_button("⇩  Export", [
-            ("Export to CSV…", "csv"),
-            ("Export to Excel (.xlsx)…", "xlsx"),
-            ("Export to OpenDocument (.ods)…", "ods"),
-            ("Export to SQL Dump…", "sql"),
-        ], self.export_action)
-        row.addWidget(export)
-
-        delete = BubbleButton("▤  Delete", variant="danger", parent=host)
-        delete.setEnabled(False)
-        delete.clicked.connect(self.delete_requested.emit)
-        self._delete_button = delete
-        row.addWidget(delete)
-
-        select = BubbleButton("✓  Select", variant="normal", parent=host)
-        select.setCheckable(True)
-        select.toggled.connect(self.selection_mode_requested.emit)
-        self._selection_button = select
-        row.addWidget(select)
-
-        fetch = BubbleButton("⟳  Fetch Missing Data", variant="normal", parent=host)
-        fetch.clicked.connect(self.fetch_missing_requested.emit)
-        row.addWidget(fetch)
-
-        retry = BubbleButton("↻  Retry Failed", variant="normal", parent=host)
-        retry.setEnabled(False)
-        retry.clicked.connect(self.retry_failed_requested.emit)
-        self._retry_button = retry
-        row.addWidget(retry)
-        row.addStretch(1)
-        host.adjustSize()
-        host.setMinimumWidth(host.sizeHint().width())
-        scroll = QScrollArea(self)
-        scroll.setObjectName("BubbleActionsScroll")
-        scroll.setWidget(host)
-        scroll.setWidgetResizable(False)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setFixedHeight(53)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        return scroll
-
-    def _build_search_row(
-        self,
-        *,
-        tier_options: Iterable[str],
-        status_options: Iterable[str],
-        format_options: Iterable[str],
-        sort_options: Sequence[tuple[str, str]],
-    ) -> QWidget:
-        host = QWidget()
-        host.setObjectName("BubbleSearchRow")
-        row = QHBoxLayout(host)
-        row.setContentsMargins(1, 0, 1, 0)
-        row.setSpacing(10)
-
-        add = BubbleButton("＋  Add Anime", variant="primary", parent=host)
-        add.setMinimumWidth(136)
+        add = BubbleButton("＋  Add Anime", variant="normal", parent=host)
+        add.setObjectName("addButton")
         add.clicked.connect(self.add_requested.emit)
         self._add_button = add
         row.addWidget(add)
 
-        search = QLineEdit(host)
+        rec = BubbleButton("🎯  Recommendations", variant="primary", parent=host)
+        rec.setObjectName("primaryButton")
+        rec.clicked.connect(self.recommendations_requested.emit)
+        row.addWidget(rec)
+
+        select = BubbleButton("✓  Select", parent=host)
+        select.setCheckable(True)
+        select.toggled.connect(self._on_selection_toggled)
+        self._selection_button = select
+        row.addWidget(select)
+
+        tools = self._make_menu_button(
+            "Tools",
+            [
+                ("Import library from csv", lambda: self.upload_action.emit("csv")),
+                ("Import library from sql", lambda: self.upload_action.emit("sql")),
+                ("Import library from xlsx", lambda: self.upload_action.emit("xlsx")),
+                None,
+                ("Export Library to csv", lambda: self.export_action.emit("csv")),
+                ("Export Library to sql", lambda: self.export_action.emit("sql")),
+                ("Export Library to xlsx", lambda: self.export_action.emit("xlsx")),
+                None,
+                ("Fetch missing data", self.fetch_missing_requested.emit),
+                ("Dashboard", self.dashboard_requested.emit),
+            ],
+        )
+        row.addWidget(tools)
+
+        about = self._make_menu_button(
+            "About",
+            [
+                ("Keyboard Shortcuts", lambda: self.help_action.emit("keyboard_shortcuts")),
+                ("Documentation (README)", lambda: self.help_action.emit("open_readme")),
+                ("Developer Profile", lambda: self.help_action.emit("developer_profile")),
+            ],
+        )
+        row.addWidget(about)
+
+        delete = BubbleButton("🗑", variant="danger", parent=host)
+        delete.setFixedWidth(38)
+        delete.setToolTip("Delete selected")
+        delete.clicked.connect(self.delete_requested.emit)
+        self._delete_button = delete
+        row.addWidget(delete)
+
+        retry = BubbleButton("↻", parent=host)
+        retry.setFixedWidth(38)
+        retry.setToolTip("Retry failed enrichment")
+        retry.clicked.connect(self.retry_failed_requested.emit)
+        self._retry_button = retry
+        row.addWidget(retry)
+        return host
+
+    def _build_primary_row(self) -> QWidget:
+        host = QWidget(self._body_host)
+        host.setObjectName("BubblePrimaryRow")
+        self._primary_row = host
+        self._actions_row = self._build_actions_row()
+        self._summary_group = self._build_summary_group()
+        self._primary_grid = QGridLayout(host)
+        self._primary_grid.setContentsMargins(0, 0, 0, 0)
+        self._primary_grid.setSpacing(12)
+        self._layout_primary_row(host.width() >= 2200)
+        return host
+
+    def _layout_primary_row(self, wide: bool) -> None:
+        """Put actions and stats side by side on wide screens, stacked otherwise."""
+        host = getattr(self, "_primary_row", None)
+        grid = getattr(self, "_primary_grid", None)
+        if host is None or grid is None:
+            return
+        while grid.count():
+            item = grid.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.setParent(host)
+        if wide:
+            grid.addWidget(self._actions_row, 0, 0)
+            grid.addWidget(self._summary_group, 0, 2)
+            grid.setColumnStretch(1, 1)
+            grid.setRowStretch(0, 0)
+        else:
+            grid.addWidget(self._actions_row, 0, 0)
+            grid.addWidget(self._summary_group, 1, 0)
+            grid.setColumnStretch(1, 0)
+            grid.setRowStretch(0, 0)
+            grid.setRowStretch(1, 0)
+        self._primary_wide = wide
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        wide = self.width() >= 2200
+        if getattr(self, "_primary_wide", None) != wide:
+            self._layout_primary_row(wide)
+
+    def _build_filter_row(self) -> QWidget:
+        scroll = QScrollArea(self._body_host)
+        scroll.setObjectName("BubbleFilterScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFixedHeight(56)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        host = QWidget(scroll)
+        host.setObjectName("BubbleFilterRow")
+        row = QHBoxLayout(host)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+
+        search_host = QWidget(host)
+        search_host.setObjectName("BubbleSearchBox")
+        search_row = QHBoxLayout(search_host)
+        search_row.setContentsMargins(0, 0, 0, 0)
+        search_row.setSpacing(6)
+        icon = QLabel("⌕", search_host)
+        icon.setStyleSheet(f"color: {PALETTE['dim']}; font-size: 15px; background: transparent; border: 0;")
+        search_row.addWidget(icon)
+        search = QLineEdit(search_host)
         search.setObjectName("BubbleSearch")
-        search.setPlaceholderText("Search by title or keyword…")
+        search.setPlaceholderText("Search AnimeVault...")
         search.setClearButtonEnabled(True)
-        search.setMinimumWidth(220)
-        search.setMinimumHeight(42)
+        search.setMinimumWidth(170)
+        search.setMinimumHeight(38)
         search.textChanged.connect(self._on_search_text_changed)
         search.returnPressed.connect(lambda: self.search_submitted.emit(search.text()))
         self._search_field = search
-        mode = QComboBox(host)
-        mode.setObjectName("BubbleSearchMode")
-        mode.addItem("Standard Search", "standard")
-        mode.addItem("Natural Language Search", "natural")
-        mode.setMinimumWidth(150)
-        mode.setMaximumWidth(190)
-        mode.setMinimumHeight(42)
-        mode.currentIndexChanged.connect(self._on_search_mode_index_changed)
-        self._search_mode_combo = mode
-        row.addWidget(mode)
-        row.addWidget(search, 1)
         search_button = BubbleButton("Search", variant="primary", parent=host)
-        search_button.setMinimumWidth(92)
+        search_button.setMinimumWidth(84)
         search_button.setVisible(False)
         search_button.clicked.connect(lambda: self.search_submitted.emit(search.text()))
         self._search_button = search_button
-        row.addWidget(search_button)
+        search_row.addWidget(search, 1)
+        search_row.addWidget(search_button)
+        row.addWidget(search_host, 1)
 
-        self._tier_combo = self._make_combo(tier_options, "Filter by tier")
-        self._tier_combo.currentTextChanged.connect(self.tier_changed.emit)
-        row.addWidget(self._tier_combo)
+        mode = QComboBox(host)
+        mode.setObjectName("BubbleCombo")
+        mode.addItem("Standard search", "standard")
+        mode.addItem("Natural language search", "natural")
+        mode.setMinimumWidth(180)
+        mode.setMaximumWidth(200)
+        mode.setMinimumHeight(38)
+        mode.setToolTip("Search mode")
+        mode.currentIndexChanged.connect(self._on_search_mode_index_changed)
+        self._search_mode_combo = mode
+        row.addWidget(mode)
 
-        self._status_combo = self._make_combo(status_options, "Filter by status")
-        self._status_combo.currentTextChanged.connect(self.status_changed.emit)
-        row.addWidget(self._status_combo)
+        status = self._make_filter_combo(self._status_options, "Filter by status", 170)
+        status.currentIndexChanged.connect(
+            lambda index: self.status_changed.emit(str(status.itemData(index) or "all"))
+        )
+        self._status_combo = status
+        row.addWidget(status)
 
-        self._format_combo = self._make_combo(format_options, "Filter by format")
-        self._format_combo.currentTextChanged.connect(self.media_format_changed.emit)
-        row.addWidget(self._format_combo)
+        fmt = self._make_filter_combo(self._format_options, "Filter by type", 130)
+        fmt.currentIndexChanged.connect(
+            lambda index: self.media_format_changed.emit(str(fmt.itemData(index) or "all"))
+        )
+        self._format_combo = fmt
+        row.addWidget(fmt)
 
         sort = QComboBox(host)
         sort.setObjectName("BubbleCombo")
-        for label, value in sort_options:
+        for label, value in self._sort_options:
             sort.addItem(label, value)
-        sort.setMinimumWidth(150)
-        sort.setMaximumWidth(210)
-        sort.setMinimumHeight(42)
+        sort.setMinimumWidth(160)
+        sort.setMaximumWidth(190)
+        sort.setMinimumHeight(38)
         sort.setToolTip("Sort order")
-        sort.currentIndexChanged.connect(lambda index: self.sort_changed.emit(str(sort.itemData(index) or "title")))
+        sort.currentIndexChanged.connect(
+            lambda index: self.sort_changed.emit(str(sort.itemData(index) or "title"))
+        )
         self._sort_combo = sort
         row.addWidget(sort)
-        host.adjustSize()
-        host.setMinimumWidth(host.sizeHint().width())
-        scroll = QScrollArea(self)
-        scroll.setObjectName("BubbleSearchScroll")
+
+        tier = self._make_filter_combo(self._tier_options, "Filter by tier", 130)
+        tier.currentIndexChanged.connect(
+            lambda index: self.tier_changed.emit(str(tier.itemData(index) or "All"))
+        )
+        self._tier_combo = tier
+        row.addWidget(tier)
+
+        view_host = QWidget(host)
+        view_host.setObjectName("BubbleViewToggle")
+        view_row = QHBoxLayout(view_host)
+        view_row.setContentsMargins(2, 2, 2, 2)
+        view_row.setSpacing(2)
+        for mode_name in ("Grid", "List", "Compact"):
+            button = QToolButton(view_host)
+            button.setObjectName("BubbleViewButton")
+            button.setText(mode_name)
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            button.clicked.connect(lambda checked=False, m=mode_name: self._set_view_mode(m))
+            view_row.addWidget(button)
+            self._view_buttons[mode_name] = button
+        row.addWidget(view_host)
+
+        sliders = QToolButton(host)
+        sliders.setObjectName("BubbleIconButton")
+        sliders.setText("☰")
+        sliders.setToolTip("Advanced filters")
+        sliders.setCursor(Qt.CursorShape.PointingHandCursor)
+        sliders.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        sliders.setCheckable(True)
+        sliders.clicked.connect(self._toggle_advanced)
+        self._sliders_button = sliders
+        row.addWidget(sliders)
+
         scroll.setWidget(host)
-        scroll.setWidgetResizable(False)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setFixedHeight(53)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         return scroll
+
+    def _make_filter_combo(
+        self,
+        options: Sequence[tuple[str, str]],
+        tooltip: str,
+        width: int,
+    ) -> QComboBox:
+        combo = QComboBox()
+        combo.setObjectName("BubbleCombo")
+        for label, value in options:
+            combo.addItem(label, value)
+        combo.setMinimumWidth(width)
+        combo.setMaximumWidth(width + 20)
+        combo.setMinimumHeight(38)
+        combo.setToolTip(tooltip)
+        return combo
+
+    def _build_advanced_bar(self) -> None:
+        bar = QWidget(self._body_host)
+        bar.setObjectName("BubbleAdvancedBar")
+        bar.setMaximumHeight(0)
+        bar.setVisible(True)
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(10, 8, 10, 8)
+        row.setSpacing(12)
+        hint = QLabel(
+            "Tip: click any overview pill to jump between statuses and media types. "
+            "Press / to focus search.",
+            bar,
+        )
+        hint.setObjectName("BubbleAdvancedHint")
+        hint.setWordWrap(True)
+        row.addWidget(hint, 1)
+        reset = BubbleButton("Reset all filters", parent=bar)
+        reset.setObjectName("BubbleResetButton")
+        reset.clicked.connect(lambda: self._reset_filters())
+        row.addWidget(reset)
+        self._advanced_bar = bar
+
+    def _build_toast(self) -> None:
+        toast = QLabel(self)
+        toast.setObjectName("BubbleToast")
+        toast.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        toast.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        toast.hide()
+        self._toast = toast
+
+    # ── public API ────────────────────────────────────────────────
+
+    def _apply_summary_fields(self, category: str) -> None:
+        fields = SUMMARY_FIELDS_BY_CATEGORY.get(category, DEFAULT_SUMMARY_FIELDS)
+        meta = SUMMARY_META_BY_CATEGORY.get(category, {})
+        self._summary_fields = tuple(fields)
+        self._summary_meta = dict(meta)
+        self._summary_pills.clear()
+        old = self._summary_group
+        self._summary_group = self._build_summary_group()
+        if old is not None:
+            self._layout_primary_row(bool(getattr(self, "_primary_wide", False)))
+            old.setParent(None)
+            old.deleteLater()
+
+    def set_category(self, category: str, *, emit: bool = False) -> None:
+        if category not in self.categories:
+            return
+        changed = category != self._current_category
+        self._current_category = category
+        self._apply_summary_fields(category)
+        label = self.categories[category]
+        if self._add_button is not None:
+            self._add_button.setText(f"＋  Add {label}")
+        if self._search_field is not None:
+            self._search_field.setPlaceholderText(
+                "Ask about your library, e.g. completed fantasy anime rated above 8."
+                if self._search_mode == "natural"
+                else f"Search {label}..."
+            )
+        self._set_combo_options(
+            self._status_combo,
+            self._status_options_for(category),
+            self._status_combo.currentData(),
+        )
+        self._set_combo_options(
+            self._format_combo,
+            self._type_options_for(category),
+            self._format_combo.currentData(),
+        )
+        if emit and changed:
+            self.category_changed.emit(category)
+
+    def set_search_mode(self, mode: str, *, emit: bool = True) -> None:
+        index = self._search_mode_combo.findData(mode) if self._search_mode_combo else -1
+        if index < 0:
+            return
+        if emit:
+            self._search_mode_combo.setCurrentIndex(index)
+        else:
+            block = self._search_mode_combo.blockSignals(True)
+            self._search_mode_combo.setCurrentIndex(index)
+            self._search_mode_combo.blockSignals(block)
+            self._apply_search_mode(mode, emit=False)
+
+    def category(self) -> str:
+        return self._current_category
+
+    def set_summary(self, values: Mapping[str, int | str]) -> None:
+        for key, value in values.items():
+            pill = self._summary_pills.get(key)
+            if pill is not None:
+                pill.set_value(value)
+
+    def set_delete_enabled(self, enabled: bool) -> None:
+        if self._delete_button is not None:
+            self._delete_button.setEnabled(bool(enabled))
+
+    def set_selection_mode(self, enabled: bool) -> None:
+        if self._selection_button is None:
+            return
+        block = self._selection_button.blockSignals(True)
+        self._selection_button.setChecked(bool(enabled))
+        self._selection_button.blockSignals(block)
+        self._selection_button.setText("✓  Selecting" if enabled else "✓  Select")
+
+    def set_retry_enabled(self, enabled: bool) -> None:
+        if self._retry_button is not None:
+            self._retry_button.setEnabled(bool(enabled))
+
+    def set_add_label(self, label: str) -> None:
+        if self._add_button is not None:
+            self._add_button.setText(label)
+
+    def set_search_text(self, text: str) -> None:
+        if self._search_field is not None:
+            self._search_field.setText(text)
+
+    def type_options_for(self, category: str) -> list[tuple[str, str]]:
+        """Return the canonical display/data options for a category."""
+        return self._type_options_for(category)
+
+    def set_filter_options(
+        self,
+        *,
+        tier: Iterable[str | tuple[str, str]] | None = None,
+        status: Iterable[str | tuple[str, str]] | None = None,
+        media_format: Iterable[str | tuple[str, str]] | None = None,
+    ) -> None:
+        if tier is not None:
+            self._set_combo_options(
+                self._tier_combo,
+                _coerce_options(tier),
+                self._tier_combo.currentData(),
+            )
+        if status is not None:
+            self._set_combo_options(
+                self._status_combo,
+                _coerce_options(status),
+                self._status_combo.currentData(),
+            )
+        if media_format is not None:
+            self._set_combo_options(
+                self._format_combo,
+                _coerce_options(media_format),
+                self._format_combo.currentData(),
+            )
+
+    def set_filter_values(
+        self,
+        *,
+        tier: str | None = None,
+        status: str | None = None,
+        media_format: str | None = None,
+        sort_value: str | None = None,
+    ) -> None:
+        self._set_combo_data(self._tier_combo, tier)
+        self._set_combo_data(self._status_combo, status)
+        self._set_combo_data(self._format_combo, media_format)
+        if sort_value is not None:
+            self._set_combo_data(self._sort_combo, sort_value)
+
+    def set_view_mode(self, mode: str, *, emit: bool = True) -> None:
+        self._set_view_mode(mode, emit=emit)
+
+    # ── internal behaviour ────────────────────────────────────────
+
+    def _on_selection_toggled(self, enabled: bool) -> None:
+        if self._selection_button is not None:
+            self._selection_button.setText("✓  Selecting" if enabled else "✓  Select")
+        self.selection_mode_requested.emit(bool(enabled))
 
     def _on_search_text_changed(self, text: str) -> None:
         if self._search_mode == "standard":
@@ -559,319 +1025,352 @@ class LiquidBubbleTopBar(QFrame):
         if mode == self._search_mode:
             return
         self._search_mode = mode
-        self._search_field.setPlaceholderText(
-            "Ask about your library, e.g. completed fantasy anime rated above 8."
-            if mode == "natural"
-            else "Search by title or keyword…"
-        )
-        self._search_button.setVisible(mode == "natural")
-        search_host = self._search_field.parentWidget()
-        if search_host is not None:
-            # The search row is hosted by a non-resizable scroll area. Recompute
-            # its content width when the natural-mode button is shown/hidden;
-            # otherwise the old standard-mode width can force the button over
-            # the line edit.
-            search_host.setMinimumWidth(0)
-            search_host.adjustSize()
-            search_host.setMinimumWidth(search_host.sizeHint().width())
-            search_host.resize(search_host.sizeHint())
-            search_host.updateGeometry()
+        if self._search_field is not None:
+            self._search_field.setPlaceholderText(
+                "Ask about your library, e.g. completed fantasy anime rated above 8."
+                if mode == "natural"
+                else f"Search {self.categories.get(self._current_category, 'library')}..."
+            )
+        if self._search_button is not None:
+            self._search_button.setVisible(mode == "natural")
         if emit:
             self.search_mode_changed.emit(mode)
-
-    @staticmethod
-    def _make_combo(options: Iterable[str], tooltip: str) -> QComboBox:
-        combo = QComboBox()
-        combo.setObjectName("BubbleCombo")
-        values = list(options)
-        combo.addItems(values or ["All"])
-        combo.setMinimumWidth(118)
-        combo.setMaximumWidth(180)
-        combo.setMinimumHeight(42)
-        combo.setToolTip(tooltip)
-        return combo
+        self._update_caption()
 
     def _make_menu_button(
         self,
         label: str,
-        entries: Sequence[tuple[str | None, str | None]],
-        signal: Signal,
+        entries: Sequence[tuple[str, callable] | None],
     ) -> QToolButton:
-        button = BubbleButton(label, variant="normal", parent=self)
+        button = BubbleButton(f"{label}  ▾", parent=self)
+        button.setObjectName("BubbleMenuButton")
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        button.setArrowType(Qt.ArrowType.NoArrow)
         menu = QMenu(button)
         menu.setObjectName("BubbleMenu")
-        menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        for text, value in entries:
-            if text is None:
+        for entry in entries:
+            if entry is None:
                 menu.addSeparator()
                 continue
+            text, handler = entry
             action = QAction(text, menu)
-            action.triggered.connect(lambda checked=False, item=value: signal.emit(str(item)))
+            action.triggered.connect(lambda checked=False, h=handler: h())
             menu.addAction(action)
         button.setMenu(menu)
-        button.setArrowType(Qt.ArrowType.DownArrow)
-        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        button.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
-        button.setMinimumWidth(max(button.sizeHint().width(), self.fontMetrics().horizontalAdvance(label) + 48))
         return button
 
-    # ---- public API ---------------------------------------------------
-
-    def set_category(self, category: str, *, emit: bool = False) -> None:
-        """Set the active media type from the host application's existing nav row."""
-        if category not in self.categories:
-            return
-        changed = category != self._current_category
-        self._current_category = category
-        label = self.categories[category]
-        self._add_button.setText(f"＋  Add {label}")
-        if self._search_mode == "standard":
-            self._search_field.setPlaceholderText(f"Search {label}…")
-        if emit and changed:
-            self.category_changed.emit(category)
-
-    def set_search_mode(self, mode: str, *, emit: bool = True) -> None:
-        index = self._search_mode_combo.findData(mode)
-        if index < 0:
-            return
-        if emit:
-            self._search_mode_combo.setCurrentIndex(index)
+    def _on_summary_clicked(self, filter_key: str, filter_value: str) -> None:
+        if filter_key == "category":
+            self.category_requested.emit(filter_value)
+        elif filter_key == "status":
+            self._set_combo_data(self._format_combo, "all")
+            self._set_combo_data(self._status_combo, filter_value)
+            self._update_caption()
+        elif filter_key == "type":
+            self._set_combo_data(self._status_combo, "all")
+            self._set_combo_data(self._format_combo, filter_value)
+            self._update_caption()
         else:
-            previous = self._search_mode_combo.blockSignals(True)
-            self._search_mode_combo.setCurrentIndex(index)
-            self._search_mode_combo.blockSignals(previous)
-            self._apply_search_mode(mode, emit=False)
-    def category(self) -> str:
-        return self._current_category
+            self._reset_filters()
 
-    def set_summary(self, values: Mapping[str, int | str]) -> None:
-        for key, value in values.items():
-            pill = self._summary_pills.get(key)
-            if pill is not None:
-                pill.set_value(value)
+    def _toggle_advanced(self) -> None:
+        self._set_advanced_open(not self._advanced_open)
 
-    def _on_theme_changed(self) -> None:
-        self.update()
-
-    def set_delete_enabled(self, enabled: bool) -> None:
-        if self._delete_button is not None:
-            self._delete_button.setEnabled(bool(enabled))
-
-    def set_selection_mode(self, enabled: bool) -> None:
-        if self._selection_button is None:
+    def _set_advanced_open(self, open_: bool) -> None:
+        if self._advanced_open == open_ or self._advanced_bar is None:
             return
-        previous = self._selection_button.blockSignals(True)
-        self._selection_button.setChecked(bool(enabled))
-        self._selection_button.setText("✓  Selecting" if enabled else "✓  Select")
-        self._selection_button.blockSignals(previous)
+        self._advanced_open = open_
+        if self._sliders_button is not None:
+            self._sliders_button.setChecked(open_)
+        animation = QPropertyAnimation(self._advanced_bar, b"maximumHeight", self)
+        animation.setDuration(180)
+        animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        start = self._advanced_bar.height()
+        end = self._advanced_bar.sizeHint().height() if open_ else 0
+        animation.setStartValue(max(0, start))
+        animation.setEndValue(end)
+        if open_:
+            self._advanced_bar.setVisible(True)
+            self._advanced_bar.setMaximumHeight(0)
+        else:
+            self._advanced_bar.setVisible(True)
+        animation.finished.connect(
+            lambda: self._advanced_bar.setVisible(open_) if not open_ else None
+        )
+        animation.start()
 
-    def set_retry_enabled(self, enabled: bool) -> None:
-        if self._retry_button is not None:
-            self._retry_button.setEnabled(bool(enabled))
-
-    def set_add_label(self, label: str) -> None:
-        self._add_button.setText(label)
-
-    def set_search_text(self, text: str) -> None:
-        self._search_field.setText(text)
-
-    def set_filter_options(
-        self,
-        *,
-        tier: Iterable[str] | None = None,
-        status: Iterable[str] | None = None,
-        media_format: Iterable[str] | None = None,
-    ) -> None:
-        for combo, values in (
-            (self._tier_combo, tier),
-            (self._status_combo, status),
-            (self._format_combo, media_format),
+    def _reset_filters(self, *, emit: bool = True) -> None:
+        for combo in (
+            self._tier_combo,
+            self._status_combo,
+            self._format_combo,
+            self._sort_combo,
+            self._search_mode_combo,
         ):
-            if values is None:
+            if combo is None:
                 continue
-            current = combo.currentText()
             combo.blockSignals(True)
-            combo.clear()
-            combo.addItems(list(values) or ["All"])
-            index = combo.findText(current)
-            combo.setCurrentIndex(max(0, index))
+            combo.setCurrentIndex(0)
             combo.blockSignals(False)
+        if self._search_field is not None:
+            block = self._search_field.blockSignals(True)
+            self._search_field.clear()
+            self._search_field.blockSignals(block)
+        self._apply_search_mode("standard", emit=False)
+        self._set_view_mode("Grid", emit=False)
+        self._set_advanced_open(False)
+        self._update_caption()
+        if emit:
+            self.filters_reset.emit()
+            self._show_toast("Filters reset")
 
-    def set_filter_values(self, *, tier: str | None = None, status: str | None = None,
-                          media_format: str | None = None, sort_value: str | None = None) -> None:
-        pairs = ((self._tier_combo, tier), (self._status_combo, status), (self._format_combo, media_format))
-        for combo, value in pairs:
-            if value is not None:
-                combo.blockSignals(True)
-                index = combo.findText(value)
-                if index >= 0:
-                    combo.setCurrentIndex(index)
-                combo.blockSignals(False)
-        if sort_value is not None:
-            self._sort_combo.blockSignals(True)
-            index = self._sort_combo.findData(sort_value)
-            if index >= 0:
-                self._sort_combo.setCurrentIndex(index)
-            self._sort_combo.blockSignals(False)
+    def _set_view_mode(self, mode: str, *, emit: bool = True) -> None:
+        mode = mode if mode in self._view_buttons else "Grid"
+        self._current_view = mode
+        for name, button in self._view_buttons.items():
+            button.setChecked(name == mode)
+        if emit:
+            self.view_changed.emit(mode)
 
+    def _update_caption(self) -> None:
+        if self._caption_label is None:
+            return
+        parts: list[str] = []
+        status_data = self._status_combo.currentData() if self._status_combo else None
+        if status_data and status_data != "all" and self._status_combo is not None:
+            parts.append(self._status_combo.currentText())
+        format_data = self._format_combo.currentData() if self._format_combo else None
+        if format_data and format_data != "all" and self._format_combo is not None:
+            parts.append(self._format_combo.currentText())
+        tier_data = self._tier_combo.currentData() if self._tier_combo else None
+        if tier_data and tier_data != "All" and self._tier_combo is not None:
+            parts.append(f"Tier {tier_data}")
+        search_text = self._search_field.text().strip() if self._search_field else ""
+        if search_text:
+            parts.append(f"Search “{escape(search_text)}”")
+        filter_text = f"Filters: {', '.join(parts)}" if parts else "Filters"
+        sort_text = self._sort_combo.currentText() if self._sort_combo else "A-Z"
+        self._caption_label.setText(
+            f"{filter_text} · Sort by <b>{escape(sort_text)}</b>"
+        )
 
-# ---- Styling -----------------------------------------------------------
+    def _show_toast(self, message: str) -> None:
+        if self._toast is None:
+            return
+        self._toast.setText(message)
+        self._toast.adjustSize()
+        x = max(0, (self.width() - self._toast.width()) // 2)
+        self._toast.setGeometry(x, 8, self._toast.width(), self._toast.height())
+        self._toast.show()
+        self._toast.raise_()
+        self._toast_timer.start(2400)
 
-def _button_qss(variant: str) -> str:
-    """Warm translucent glass controls inspired by the Settings reference."""
-    common = f"""
-    QToolButton {{
-        color: {PALETTE['text']};
-        background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
-            stop:0 rgba(255,255,255,42), stop:0.12 rgba(255,255,255,15),
-            stop:0.52 rgba(63,58,58,155), stop:1 rgba(24,27,36,190));
-        border: 1px solid rgba(226,215,196,105);
-        border-top-color: rgba(255,255,255,175);
-        border-radius: 16px; padding: 8px 14px; min-height: 22px;
-        font-size: 10pt; font-weight: 650; spacing: 7px;
-    }}
-    QToolButton:hover {{
-        color: white;
-        background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
-            stop:0 rgba(255,255,255,65), stop:0.25 rgba(185,163,126,75),
-            stop:1 rgba(73,54,61,210));
-        border-color: rgba(245,231,210,210);
-    }}
-    QToolButton:pressed, QToolButton:checked {{
-        background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
-            stop:0 rgba(213,225,156,115), stop:1 rgba(104,121,57,185));
-        border: 2px solid rgba(226,235,173,220); padding: 7px 13px;
-    }}
-    QToolButton:disabled {{ color: rgba(235,226,215,90); background: rgba(35,32,38,100); border-color: rgba(190,174,157,45); }}
-    QToolButton:focus {{ border: 2px solid rgba(222,190,210,220); }}
-    """
-    if variant == "primary":
-        common += """
-        QToolButton { color: #fff9e8; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(229,239,174,220),stop:0.16 rgba(174,191,105,220),stop:0.55 rgba(114,132,65,225),stop:1 rgba(64,79,42,235)); border: 1px solid rgba(244,248,204,225); border-top-color: white; font-weight: 750; }
-        QToolButton:hover { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(246,248,202,245),stop:1 rgba(143,163,84,245)); }
-        QToolButton:pressed { background: rgba(88,108,52,245); }
-        """
-    elif variant == "danger":
-        common += """
-        QToolButton { color: #fff0ed; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(198,139,143,205),stop:0.45 rgba(119,65,76,220),stop:1 rgba(70,39,51,235)); border: 1px solid rgba(240,190,190,180); font-weight: 750; }
-        QToolButton:hover { background: rgba(171,91,108,235); border-color: white; }
-        QToolButton:disabled { color: rgba(255,225,225,80); background: rgba(88,53,61,100); }
-        """
-    elif variant == "icon":
-        common += "QToolButton { border-radius: 22px; padding: 4px; font-size: 13pt; }"
-    return common
+    def _hide_toast(self) -> None:
+        if self._toast is not None:
+            self._toast.hide()
+
+    def _set_collapsed(self, collapsed: bool, *, animate: bool = True) -> None:
+        if collapsed == self._collapsed:
+            return
+        self._collapsed = collapsed
+        if self._collapse_button is not None:
+            self._collapse_button.setText("Expand" if collapsed else "Collapse")
+            self._collapse_button.setArrowType(
+                Qt.ArrowType.RightArrow if collapsed else Qt.ArrowType.DownArrow
+            )
+        if not animate:
+            self._body_host.setVisible(not collapsed)
+            self._body_host.setMaximumHeight(100000 if not collapsed else 0)
+            self.adjustSize()
+            return
+        animation = QPropertyAnimation(self._body_host, b"maximumHeight", self)
+        animation.setDuration(220)
+        animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        start = self._body_host.height()
+        end = 0 if collapsed else self._body_host.sizeHint().height()
+        animation.setStartValue(max(0, start))
+        animation.setEndValue(end)
+        if not collapsed:
+            self._body_host.setVisible(True)
+            self._body_host.setMaximumHeight(0)
+        animation.finished.connect(
+            lambda: self._body_host.setMaximumHeight(100000 if not collapsed else 0)
+        )
+        animation.start()
+        if collapsed:
+            animation.finished.connect(lambda: self._body_host.setVisible(False))
+        else:
+            animation.finished.connect(lambda: self._body_host.setVisible(True))
 
 
 def _topbar_qss() -> str:
     p = PALETTE
     return f"""
     QFrame#LiquidBubbleTopBar {{
-        background: {p['base']};
+        background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+            stop:0 {p['bg_top']}, stop:1 {p['bg_bottom']});
         border: 1px solid {p['border']};
-        border-top: 1px solid {p['border_soft']};
-        border-radius: 12px;
+        border-radius: 16px;
     }}
-    QWidget#BubbleBrandRow, QWidget#BubbleActionsRow, QWidget#BubbleSearchRow {{ background: transparent; }}
-    QLabel#BubbleBrandMark {{ color: {p['violet']}; font-size: 21px; font-weight: 800; }}
-    QLabel#BubbleBrandTitle {{ color: {p['text']}; font-size: 19px; font-weight: 800; letter-spacing: 0.2px; }}
-    QFrame#BubbleSegmentGroup {{
-        background: {p['surface']};
-        border: 1px solid {p['border']};
-        border-radius: 10px;
+    QWidget#BubbleUtilityBar, QWidget#BubblePrimaryRow, QWidget#BubbleFilterRow,
+    QWidget#BubbleAdvancedBar, QWidget#BubbleCaptionRow, QWidget#BubbleBodyHost {{
+        background: transparent;
     }}
-    QPushButton#BubbleCategoryTab {{
+    QWidget#BubbleDivider {{
+        background: rgba(148, 163, 184, 26);
+    }}
+    QLabel#BubbleCaption {{
+        color: {p['dim']};
+        font-size: 11px;
+        background: transparent;
+        border: 0;
+    }}
+    QLabel#BubbleAdvancedHint {{
+        color: {p['muted']};
+        font-size: 11px;
+        background: transparent;
+        border: 0;
+    }}
+    QFrame#BubbleSummaryPill {{
+        background: rgba(23, 31, 46, 185);
+        border: 1px solid rgba(148, 163, 184, 33);
+        border-radius: 8px;
+    }}
+    QFrame#BubbleSummaryPill:hover {{
+        background: rgba(30, 41, 59, 217);
+        border-color: rgba(148, 163, 184, 66);
+    }}
+    QLabel#BubbleSummaryValue {{
+        color: #ffffff;
+        background: transparent;
+        border: 0;
+        font-size: 13px;
+        font-weight: 800;
+    }}
+    QLabel#BubbleSummaryCaption {{
         color: {p['muted']};
         background: transparent;
+        border: 0;
+        font-size: 10px;
+    }}
+    QToolButton#BubbleCollapseButton {{
+        background: transparent;
         border: 1px solid transparent;
+        color: {p['muted']};
+        padding: 4px 10px;
         border-radius: 8px;
-        padding: 7px 16px;
-        min-width: 65px;
-        min-height: 27px;
-        font-size: 10pt;
-        font-weight: 650;
+        font-size: 12px;
     }}
-    QPushButton#BubbleCategoryTab:hover {{
+    QToolButton#BubbleCollapseButton:hover {{
+        background: rgba(255, 255, 255, 13);
+        border-color: {p['border']};
         color: {p['text']};
-        background: {p['surface_hover']};
-        border: 1px solid {p['border_soft']};
     }}
-    QPushButton#BubbleCategoryTab:checked {{
-        color: {p['mint_text']};
-        background: {p['mint']};
-        border: 1px solid {p['mint_hi']};
-        border-radius: 8px;
+    QToolButton#BubbleViewButton {{
+        background: transparent;
+        border: 1px solid transparent;
+        color: {p['dim']};
+        padding: 5px 10px;
+        border-radius: 7px;
+        font-size: 11px;
     }}
-    QScrollArea#BubbleSummaryScroll, QScrollArea#BubbleActionsScroll, QScrollArea#BubbleSearchScroll {{ background: transparent; border: none; }}
-    QWidget#BubbleActionsRow, QWidget#BubbleSearchRow {{ background: transparent; }}
-    QWidget#BubbleSummaryContent, QWidget#BubbleSummaryRow {{ background: transparent; }}
-    QFrame#BubbleSummaryPill {{
-        background: {p['surface_hi']};
+    QToolButton#BubbleViewButton:hover {{
+        color: {p['text']};
+        background: rgba(255, 255, 255, 10);
+    }}
+    QToolButton#BubbleViewButton:checked {{
+        background: #243147;
+        border-color: rgba(148, 163, 184, 51);
+        color: {p['text']};
+    }}
+    QToolButton#BubbleIconButton {{
+        background: {p['button']};
         border: 1px solid {p['border']};
+        color: {p['muted']};
         border-radius: 8px;
+        padding: 0;
+        font-size: 15px;
     }}
-    QLabel#BubbleSummaryValue {{ color: {p['text']}; background: transparent; border: 0; padding: 0; font-size: 10pt; font-weight: 800; }}
-    QLabel#BubbleSummaryCaption {{ color: {p['muted']}; background: transparent; border: 0; padding: 0; font-size: 9pt; }}
+    QToolButton#BubbleIconButton:hover {{
+        background: {p['button_hover']};
+        border-color: {p['border_soft']};
+        color: {p['text']};
+    }}
     QLineEdit#BubbleSearch, QComboBox#BubbleCombo {{
         color: {p['text']};
-        background: {p['surface_hi']};
+        background: {p['input']};
         border: 1px solid {p['border']};
         border-radius: 8px;
-        padding: 8px 14px;
+        padding: 8px 12px;
         min-height: 26px;
-        font-size: 10pt;
-        selection-background-color: {p['mint']};
-        selection-color: {p['mint_text']};
+        font-size: 12px;
+        selection-background-color: #2563eb;
+        selection-color: #ffffff;
     }}
     QLineEdit#BubbleSearch:focus, QComboBox#BubbleCombo:focus {{
-        border: 1px solid {p['mint_hi']};
-        background: {p['surface_hi']};
+        border: 1px solid rgba(56, 189, 248, 165);
+        background: {p['input_focus']};
     }}
-    QLineEdit#BubbleSearch::placeholder {{ color: {p['muted']}; }}
-    QComboBox#BubbleCombo::drop-down {{ border: 0; width: 26px; }}
+    QLineEdit#BubbleSearch::placeholder {{
+        color: {p['dim']};
+    }}
+    QComboBox#BubbleCombo::drop-down {{
+        border: 0;
+        width: 22px;
+    }}
     QComboBox#BubbleCombo QAbstractItemView {{
         color: {p['text']};
-        background: {p['surface']};
-        border: 1px solid {p['border']};
-        selection-background-color: {p['surface_hover']};
-        selection-color: {p['text']};
+        background: {p['menu']};
+        border: 1px solid rgba(148, 163, 184, 46);
+        selection-background-color: rgba(59, 130, 246, 46);
+        selection-color: #ffffff;
         outline: none;
-        padding: 5px;
+        padding: 4px;
     }}
     QMenu#BubbleMenu {{
         color: {p['text']};
-        background: {p['surface']};
-        border: 1px solid {p['border']};
-        border-radius: 10px;
-        padding: 7px;
-        font-size: 10pt;
+        background: {p['menu']};
+        border: 1px solid rgba(148, 163, 184, 46);
+        border-radius: 11px;
+        padding: 6px;
     }}
-    QMenu#BubbleMenu::item {{ padding: 9px 22px; border-radius: 8px; min-width: 205px; }}
+    QMenu#BubbleMenu::item {{
+        padding: 8px 22px;
+        border-radius: 7px;
+        color: {p['muted']};
+    }}
     QMenu#BubbleMenu::item:selected {{
-        color: {p['mint_text']};
-        background: {p['mint']};
-        border: 1px solid {p['mint_hi']};
+        background: rgba(59, 130, 246, 46);
+        color: #93c5fd;
     }}
-    QMenu#BubbleMenu::separator {{ height: 1px; background: {p['border']}; margin: 5px 8px; }}
-    QScrollBar:horizontal {{ height: 5px; background: transparent; margin: 0 2px; }}
-    QScrollBar::handle:horizontal {{ background: {p['border_soft']}; border-radius: 2px; min-width: 25px; }}
-    QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
+    QMenu#BubbleMenu::separator {{
+        height: 1px;
+        background: rgba(148, 163, 184, 26);
+        margin: 4px 8px;
+    }}
+    QScrollArea#BubbleFilterScroll {{
+        background: transparent;
+        border: 0;
+    }}
+    QScrollBar:horizontal {{
+        height: 5px;
+        background: transparent;
+        margin: 0 2px;
+    }}
+    QScrollBar::handle:horizontal {{
+        background: {p['border_strong']};
+        border-radius: 2px;
+        min-width: 24px;
+    }}
+    QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
+        width: 0;
+    }}
+    QLabel#BubbleToast {{
+        color: {p['text']};
+        background: rgba(15, 23, 42, 240);
+        border: 1px solid rgba(148, 163, 184, 56);
+        border-radius: 10px;
+        padding: 10px 18px;
+        font-size: 13px;
+    }}
     """
-
-
-def _lerp(a: float, b: float, t: float) -> float:
-    return a + (b - a) * t
-
-
-def _lerp_color(c1: QColor, c2: QColor, t: float) -> QColor:
-    return QColor(
-        round(_lerp(c1.red(), c2.red(), t)),
-        round(_lerp(c1.green(), c2.green(), t)),
-        round(_lerp(c1.blue(), c2.blue(), t)),
-        round(_lerp(c1.alpha(), c2.alpha(), t)),
-    )
-
-
-__all__ = ["LiquidBubbleTopBar", "BubbleButton", "SummaryPill", "DEFAULT_CATEGORIES", "DEFAULT_SUMMARY_FIELDS"]
-
-__all__ = ["LiquidBubbleTopBar", "BubbleButton", "SummaryPill", "DEFAULT_CATEGORIES", "DEFAULT_SUMMARY_FIELDS"]

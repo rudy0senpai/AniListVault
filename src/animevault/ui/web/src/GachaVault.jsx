@@ -56,7 +56,7 @@ export default function GachaVault({
   const [topbarHidden, setTopbarHidden] = useState(() => readBoolPref(TOPBAR_HIDDEN_KEY));
   const [selectionMode, setSelectionMode] = useState(false);
   const [selected, setSelected] = useState(() => new Set());
-  const [faceDownIds, setFaceDownIds] = useState(() => new Set());
+  const [revealedIds, setRevealedIds] = useState(() => new Set());
   const [revealingIds, setRevealingIds] = useState(() => new Set());
   const [visibleCount, setVisibleCount] = useState(INITIAL_CARD_WINDOW);
   const pullTimersRef = useRef([]);
@@ -195,75 +195,82 @@ export default function GachaVault({
   const soundEnabled = Boolean(cardEffects?.sound);
 
   const toggleFlip = useCallback((id, tier = "") => {
-    if (!id) return;
-    setFaceDownIds((before) => {
-      const after = new Set(before);
-      const flippingUp = after.has(id);
+      if (!id) return;
+      const isRevealed = revealedIds.has(id);
       if (soundEnabled) {
-        if (flippingUp) playRevealSound(tier);
-        else playFlipSound();
+        if (isRevealed) playFlipSound();
+        else playRevealSound(tier);
       }
-      if (flippingUp) {
-        after.delete(id);
-        setRevealingIds((rev) => new Set(rev).add(id));
-      } else {
-        after.add(id);
-        setRevealingIds((rev) => {
-          if (!rev.has(id)) return rev;
-          const next = new Set(rev);
+      if (isRevealed) {
+        setRevealedIds((before) => {
+          const next = new Set(before);
           next.delete(id);
           return next;
         });
+        setRevealingIds((before) => {
+          if (!before.has(id)) return before;
+          const next = new Set(before);
+          next.delete(id);
+          return next;
+        });
+      } else {
+        setRevealedIds((before) => {
+          const next = new Set(before);
+          next.add(id);
+          return next;
+        });
+        setRevealingIds((before) => new Set(before).add(id));
       }
-      return after;
-    });
-  }, [soundEnabled]);
+    }, [revealedIds, soundEnabled]);
 
   const resetCards = useCallback(() => {
-    clearPullTimers();
-    if (soundEnabled) playResetSound();
-    const ids = visibleItems.map(idOf).filter(Boolean);
-    setRevealingIds(new Set());
-    setFaceDownIds(new Set(ids));
-  }, [clearPullTimers, visibleItems, soundEnabled]);
+      clearPullTimers();
+      if (soundEnabled) playResetSound();
+      setRevealedIds(new Set());
+      setRevealingIds(new Set());
+    }, [clearPullTimers, soundEnabled]);
 
-  const pullAll = useCallback(() => {
-    clearPullTimers();
-    const ids = visibleItems.map(idOf).filter(Boolean);
-    if (!ids.length) return;
-    if (soundEnabled) playPullAllSound();
-    setRevealingIds(new Set());
-    setFaceDownIds(new Set(ids));
-    const staggerLimit = Math.min(ids.length, 16);
-    const stepMs = ids.length <= 6 ? 650 : 140;
-    const startTimer = setTimeout(() => {
-      for (let i = 0; i < staggerLimit; i += 1) {
-        const id = ids[i];
-        const tId = setTimeout(() => {
-          setFaceDownIds((before) => {
-            if (!before.has(id)) return before;
-            const next = new Set(before);
-            next.delete(id);
-            return next;
-          });
-          setRevealingIds((rev) => new Set(rev).add(id));
-        }, 420 + i * stepMs);
-        pullTimersRef.current.push(tId);
-      }
-      if (ids.length > staggerLimit) {
-        const restIds = ids.slice(staggerLimit);
-        const restTimer = setTimeout(() => {
-          setFaceDownIds((before) => {
-            const next = new Set(before);
-            restIds.forEach((id) => next.delete(id));
-            return next;
-          });
-        }, 420 + staggerLimit * stepMs + 160);
-        pullTimersRef.current.push(restTimer);
-      }
-    }, 80);
-    pullTimersRef.current.push(startTimer);
-  }, [clearPullTimers, visibleItems]);
+    const pullAll = useCallback(() => {
+      clearPullTimers();
+      const ids = visibleItems.map(idOf).filter(Boolean);
+      if (!ids.length) return;
+      if (soundEnabled) playPullAllSound();
+      setRevealedIds(new Set());
+      setRevealingIds(new Set());
+      const staggerLimit = Math.min(ids.length, 16);
+      const stepMs = ids.length <= 6 ? 650 : 140;
+      const startTimer = setTimeout(() => {
+        for (let i = 0; i < staggerLimit; i += 1) {
+          const id = ids[i];
+          const tId = setTimeout(() => {
+            setRevealedIds((before) => {
+              const next = new Set(before);
+              next.add(id);
+              return next;
+            });
+            setRevealingIds((before) => new Set(before).add(id));
+          }, 420 + i * stepMs);
+          pullTimersRef.current.push(tId);
+        }
+        if (ids.length > staggerLimit) {
+          const restIds = ids.slice(staggerLimit);
+          const restTimer = setTimeout(() => {
+            setRevealedIds((before) => {
+              const next = new Set(before);
+              restIds.forEach((restId) => next.add(restId));
+              return next;
+            });
+            setRevealingIds((before) => {
+              const next = new Set(before);
+              restIds.forEach((restId) => next.add(restId));
+              return next;
+            });
+          }, 420 + staggerLimit * stepMs + 160);
+          pullTimersRef.current.push(restTimer);
+        }
+      }, 80);
+      pullTimersRef.current.push(startTimer);
+    }, [clearPullTimers, visibleItems, soundEnabled]);
 
   const navigate = (target) => {
     if (target === "dashboard") {
@@ -415,7 +422,7 @@ export default function GachaVault({
                                 category={category}
                                 cover={coverOf(item)}
                                 completed={completeOf(item)}
-                                flipped={viewMode === "Grid" ? !faceDownIds.has(key) : false}
+                                flipped={viewMode === "Grid" ? !revealedIds.has(key) : false}
                                 revealing={viewMode === "Grid" ? (revealingIds.has(key) || String(tierRevealId) === key) : false}
                                 selected={selected.has(key)}
                                 selectionMode={selectionMode}

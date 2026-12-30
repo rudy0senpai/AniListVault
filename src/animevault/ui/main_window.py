@@ -59,8 +59,6 @@ from animevault.ui.add_media_dialog import AddMediaDialog
 from animevault.ui.bulk_edit_dialog import BulkEditDialog
 from animevault.ui.natural_search_bar import NaturalSearchBar
 
-from animevault.ui.video_background import DEFAULT_OPACITY as BACKGROUND_OPACITY
-from animevault.ui.video_background import VideoBackground
 from animevault.ui.theme import application_stylesheet, apply_theme
 from animevault.ui.visual_effects import HoverLiftButton, RadialGradientLabel
 from animevault.ui.scroll_animation import ScrollRevealArea
@@ -88,14 +86,14 @@ from animevault.ui.frontend_diagnostics import (
 
 #: Sort modes offered in the Sort control.
 SORT_OPTIONS = [
-    ("Title A–Z", "title"),
-    ("Title Z–A", "title_desc"),
+    ("A-Z", "title"),
+    ("Z-A", "title_desc"),
     ("Tier", "tier"),
-    ("Recently Added", "added"),
-    ("Recently Updated", "updated"),
-    ("Release Year", "year"),
+    ("Episode/Chapter", "episodes"),
+    ("Release year", "year"),
     ("Progress", "progress"),
-    ("Episodes / Chapters", "episodes"),
+    ("Recent Added", "added"),
+    ("Recent updated", "updated"),
 ]
 
 
@@ -176,6 +174,10 @@ class MainWindow(QMainWindow):
         self._topbar_available = False
         self._shared_bridge = None
         self._web_view_class = None
+        self._franchise_worker = None
+        self._franchise_fetch_started = False
+        self._franchise_cache_map: dict | None = None
+        self._franchise_cache_path = None
 
         self._build_ui()
         self._build_shortcuts()
@@ -198,8 +200,7 @@ class MainWindow(QMainWindow):
         )
         self.apply_additional_settings(self._saved_settings)
         self._backup_timer.start()
-        from animevault.ui.theme import liquid_glass, reduce_effects
-        self._background.set_effects_reduced(reduce_effects())
+        from animevault.ui.theme import liquid_glass
         self._set_liquid_glass(liquid_glass())
 
         self.library_changed.connect(self._invalidate_media_cache)
@@ -216,11 +217,6 @@ class MainWindow(QMainWindow):
         outer = QVBoxLayout(central)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-
-        # Video background sits behind the shared React surfaces and ignores input.
-        self._background = VideoBackground(central, opacity=BACKGROUND_OPACITY)
-        self._background.setGeometry(central.rect())
-        self._background.raise_()
 
         dev_url = os.environ.get("ANIMEVAULT_DEV_URL", "").strip()
         web_dist = Path(__file__).parent / "web" / "dist" / "index.html"
@@ -250,34 +246,6 @@ class MainWindow(QMainWindow):
             navbar, header, toolbar, self._native_selection_toolbar,
             self._natural_search_bar,
         )
-        self._classic_topbar_hidden = bool(
-            self._settings.value("ui/classic_topbar_hidden", False, type=bool)
-        )
-        self._classic_topbar_toggle_bar = QWidget(central)
-        self._classic_topbar_toggle_bar.setObjectName("classicTopbarToggleBar")
-        toggle_row = QHBoxLayout(self._classic_topbar_toggle_bar)
-        toggle_row.setContentsMargins(10, 2, 10, 2)
-        toggle_row.addStretch(1)
-        self._classic_topbar_toggle = QPushButton(self._classic_topbar_toggle_bar)
-        self._classic_topbar_toggle.setObjectName("classicTopbarToggle")
-        self._classic_topbar_toggle.setCheckable(True)
-        self._classic_topbar_toggle.setChecked(self._classic_topbar_hidden)
-        self._classic_topbar_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._classic_topbar_toggle.setToolTip("Show or hide the top navigation and toolbar (Ctrl+Shift+T)")
-        self._classic_topbar_toggle.setStyleSheet(
-            "QPushButton#classicTopbarToggle {"
-            " padding: 2px 10px; font-size: 11px; border-radius: 6px;"
-            " background: rgba(255,255,255,14); border: 1px solid rgba(255,255,255,28);"
-            "}"
-            "QPushButton#classicTopbarToggle:hover {"
-            " background: rgba(255,255,255,28);"
-            "}"
-        )
-        self._classic_topbar_toggle.clicked.connect(self._toggle_classic_topbar)
-        toggle_row.addWidget(self._classic_topbar_toggle)
-        self._sync_classic_topbar_toggle_label()
-        outer.addWidget(self._classic_topbar_toggle_bar)
-
         # The single embedded React surface hosts both Library and Dashboard.
         self._stack = QStackedWidget()
         self._stack.setObjectName("mainStack")
@@ -290,6 +258,7 @@ class MainWindow(QMainWindow):
         body.setSpacing(0)
         self._body = body
         self._grid = CardGrid()
+        self._grid.set_view_mode(getattr(self._topbar, "_current_view", "Grid"))
         self._library_surface = QStackedWidget()
         self._library_surface.addWidget(self._grid)
         dev_url = os.environ.get("ANIMEVAULT_DEV_URL", "").strip()
@@ -323,8 +292,6 @@ class MainWindow(QMainWindow):
 
         outer.addWidget(self._stack, 1)
 
-        # Keep the animated background behind the content and size it with the window.
-        self._background.lower()
         central.installEventFilter(self)
         # Overview has been removed from the visible library layout; its compact
         # summary values are now part of the shared header strip.
@@ -368,10 +335,6 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        background = getattr(self, "_background", None)
-        if background is not None:
-            background.setGeometry(self.centralWidget().rect())
-
     def closeEvent(self, event) -> None:  # noqa: N802
         """Safely cancel enrichment before destroying the main window."""
         worker = getattr(self, "_bulk_worker", None)
@@ -402,10 +365,6 @@ class MainWindow(QMainWindow):
             worker.deleteLater()
             self._bulk_worker = None
 
-        background = getattr(self, "_background", None)
-        if background is not None:
-            background.shutdown()
-
         super().closeEvent(event)
 
     def _build_header(self) -> QWidget:
@@ -429,9 +388,7 @@ class MainWindow(QMainWindow):
     def _build_toolbar(self) -> QWidget:
         # Native PySide6 Bubble toolbar; no duplicate legacy toolbar/search widgets.
         topbar = LiquidBubbleTopBar(
-            tier_options=["All", *list(TIERS), "Unassigned"],
-            status_options=["All", *list(VALID_STATUSES)],
-            format_options=type_options(self._category),
+            tier_options=["All", *list(TIERS)],
             sort_options=SORT_OPTIONS,
             initial_category=self._category,
             parent=self,
@@ -458,8 +415,13 @@ class MainWindow(QMainWindow):
 
         topbar.help_action.connect(
             lambda action: self._show_readme() if action == "open_readme" else
-            self._show_developer_profile() if action == "developer_profile" else None
+            self._show_developer_profile() if action == "developer_profile" else
+            self._show_shortcuts() if action == "keyboard_shortcuts" else None
         )
+        topbar.category_requested.connect(self._on_category_changed)
+        topbar.view_changed.connect(self._on_view_changed)
+        topbar.filters_reset.connect(self._reset_filters_from_topbar)
+
         topbar.upload_action.connect(
             lambda kind: self._on_import_xlsx() if kind == "xlsx" else
             self._on_import_csv() if kind == "csv" else
@@ -468,18 +430,6 @@ class MainWindow(QMainWindow):
         topbar.export_action.connect(
             lambda kind: self._on_export(kind) if kind in {"csv", "xlsx", "ods", "sql"} else None
         )
-
-        def handle_tool_action(action: str) -> None:
-            # The dashboard has a dedicated signal to avoid opening twice.
-            actions = {
-                "fetch_missing": lambda: self._on_bulk_enrich(False),
-                "refresh_all": lambda: self._on_bulk_enrich(True),
-                "cloud_sync": self._on_cloud_sync,
-            }
-            callback = actions.get(action)
-            if callback is not None:
-                callback()
-        topbar.tools_action.connect(handle_tool_action)
 
         topbar.search_changed.connect(self._on_search_changed)
         topbar.search_submitted.connect(self._on_natural_search_submitted)
@@ -492,6 +442,11 @@ class MainWindow(QMainWindow):
             lambda value: self._on_sort_changed(self._sort_combo.findData(value))
         )
         topbar.set_category(self._category)
+        saved_view = self._saved_settings.library.get("view", "Grid")
+        topbar.set_view_mode(saved_view, emit=False)
+        grid = getattr(self, "_grid", None)
+        if grid is not None:
+            grid.set_view_mode(saved_view)
         return topbar
 
     def _build_native_selection_toolbar(self) -> QWidget:
@@ -653,6 +608,12 @@ class MainWindow(QMainWindow):
         Always resets the selection to "All" — a leftover filter from the
         previous tab would otherwise hide every record on the new one.
         """
+        topbar = getattr(self, "_topbar", None)
+        if topbar is not None:
+            topbar.set_filter_options(media_format=topbar.type_options_for(self._category))
+            topbar.set_filter_values(media_format="all")
+            self._filter_type = "All"
+            return
         self._type_combo.blockSignals(True)
         self._type_combo.clear()
         self._type_combo.addItems(type_options(self._category))
@@ -663,7 +624,6 @@ class MainWindow(QMainWindow):
     def _build_shortcuts(self) -> None:
         QShortcut(QKeySequence("Ctrl+K"), self, activated=self._focus_search)
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self._focus_search)
-        QShortcut(QKeySequence("Ctrl+Shift+T"), self, activated=self._toggle_classic_topbar)
 
     # ── Card wiring ────────────────────────────────────────────────
 
@@ -762,15 +722,20 @@ class MainWindow(QMainWindow):
             return
         self._clear_dashboard_query()
         self._category = category
-        for cat, button in self._nav_buttons.items():
-            button.setChecked(cat == category)
+        for button in self._nav_buttons.values():
+            button.blockSignals(True)
+        try:
+            for cat, button in self._nav_buttons.items():
+                button.setChecked(cat == category)
+        finally:
+            for button in self._nav_buttons.values():
+                button.blockSignals(False)
         self._search_field.setPlaceholderText(
             f"Search {CATEGORY_LABELS[category]}..."
         )
         self._add_button.setText(f"＋  Add {CATEGORY_LABELS[category]}")
         if getattr(self, "_topbar", None) is not None:
             self._topbar.set_category(category)
-            self._topbar.set_filter_options(media_format=type_options(category))
         self._populate_type_filter()
         if self._shared_bridge is not None:
             self._shared_bridge.categoryChanged.emit(category)
@@ -889,6 +854,33 @@ class MainWindow(QMainWindow):
     def _on_sort_changed(self, index: int) -> None:
         self._sort_mode = self._sort_combo.itemData(index) or "title"
         self.refresh()
+
+    def _on_view_changed(self, mode: str) -> None:
+        self._apply_library_view(mode, persist=True)
+
+    def _reset_filters_from_topbar(self) -> None:
+        self._clear_dashboard_query()
+        self._search_text = ""
+        self._search_mode = "standard"
+        self._filter_status = "All"
+        self._filter_tier = "all"
+        self._filter_type = "All"
+        self._sort_mode = "title"
+        self._natural_search_plan = None
+        self._natural_search_results = None
+        grid = getattr(self, "_grid", None)
+        if grid is not None and hasattr(grid, "set_view_mode"):
+            grid.set_view_mode("Grid")
+        self.refresh()
+
+    def _show_shortcuts(self) -> None:
+        QMessageBox.information(
+            self,
+            "Keyboard Shortcuts",
+            "Press / to focus search.\n"
+            "Esc closes menus and dialogs.\n"
+            "Use Tools for imports, exports, fetch missing data, and the dashboard.",
+        )
 
     def _focus_search(self) -> None:
         self._search_field.setFocus()
@@ -1016,14 +1008,29 @@ class MainWindow(QMainWindow):
         """Reload library data, update header summaries, and refresh analytics."""
         items, animes, literature = self._load_items()
 
+        grouped_cards = None
+        if (
+            self._franchise_cache_map is not None
+            and self._category == MEDIA_ANIME
+        ):
+            from animevault.franchise import build_cards
+
+            grouped_cards = build_cards(items, self._franchise_cache_map)
+
         if self._web_view is not None:
+            # The React surface still renders individual cards; grouping is a
+            # native-grid feature until the frontend supports group cards.
             self._web_view.bridge.replace_library(items)
             self._delete_button.setEnabled(bool(self._web_selected))
+            self._refresh_selection_toolbar()
         else:
-            if self._category == MEDIA_ANIME:
-                cards = [anime_card(i) for i in items]
+            if grouped_cards is not None:
+                cards = self._native_cards_from_grouped(grouped_cards)
             else:
-                cards = [literature_card(i) for i in items]
+                if self._category == MEDIA_ANIME:
+                    cards = [anime_card(i) for i in items]
+                else:
+                    cards = [literature_card(i) for i in items]
             self._apply_cards(cards)
         self._update_header_summary(animes, literature)
 
@@ -1041,11 +1048,97 @@ class MainWindow(QMainWindow):
         else:
             self._natural_search_bar.set_search_state(None, None, catalog=catalog)
         self._apply_native_localization()
+        self._ensure_franchise_fetch()
+
+    def _native_cards_from_grouped(self, grouped_cards: list) -> list:
+        """Convert grouped franchise cards into native Qt cards."""
+        from animevault.ui.franchise_card import FranchiseCard
+
+        records = []
+        if self._media_cache is not None:
+            records = list(self._media_cache[0] or [])
+        by_id = {record.id: record for record in records if getattr(record, "id", None) is not None}
+        cards: list = []
+        for card in grouped_cards or []:
+            if not isinstance(card, dict):
+                continue
+            member_ids = [int(value) for value in (card.get("record_ids") or []) if value is not None]
+            members = [by_id[value] for value in member_ids if value in by_id]
+            if len(members) >= 2:
+                cards.append(FranchiseCard(members, card))
+                continue
+            record_id = card.get("record_id")
+            record = by_id.get(int(record_id)) if record_id is not None else None
+            if record is None and card.get("members"):
+                first = card["members"][0]
+                candidate = first.get("record_id")
+                if candidate is not None:
+                    record = by_id.get(int(candidate))
+            if record is not None:
+                cards.append(anime_card(record))
+        return cards
+
+    def _ensure_franchise_fetch(self) -> None:
+        """Fetch AniList relations in the background and refresh when ready."""
+        if self._web_view is not None:
+            return
+        if self._franchise_fetch_started:
+            return
+        if self._franchise_cache_map is not None:
+            return
+        records = []
+        if self._media_cache is not None:
+            records = list(self._media_cache[0] or [])
+        if not records:
+            return
+        try:
+            from animevault.franchise import franchise_cache_path, load_cache
+            from animevault.services.workers import FranchiseFetchWorker
+
+            self._franchise_cache_path = str(franchise_cache_path())
+            self._franchise_cache_map = load_cache(self._franchise_cache_path)
+            self._franchise_fetch_started = True
+            worker = FranchiseFetchWorker(records, self._franchise_cache_path, parent=self)
+            worker.cardsReady.connect(self._on_franchise_cards_ready)
+            self._franchise_worker = worker
+            worker.start()
+        except Exception:
+            logger.exception("Could not start franchise relation worker")
+            self._franchise_cache_map = None
+            self._franchise_fetch_started = False
+
+    def _on_franchise_cards_ready(self, cards: list, error: str) -> None:
+        """Apply worker results on the GUI thread."""
+        if error:
+            # A network failure must not silently ungroup against stale relations.
+            self._franchise_cache_map = None
+            self.refresh()
+            return
+        if not cards:
+            self._franchise_cache_map = None
+            self.refresh()
+            return
+        try:
+            from animevault.franchise import load_cache
+
+            self._franchise_cache_map = load_cache(self._franchise_cache_path) or {}
+            self.refresh()
+        except Exception:
+            logger.exception("Could not load franchise relation cache")
+            self._franchise_cache_map = None
+            self.refresh()
 
     def _update_header_summary(self, animes, literature) -> None:
         # Populate KPI values from real model records on every refresh.
         statuses = Counter(str(getattr(item, "status", "") or "").casefold() for item in animes)
         counts = Counter(str(getattr(item, "category", "") or "").casefold() for item in literature)
+        lit_statuses = Counter(
+            (
+                str(getattr(item, "category", "") or "").casefold(),
+                str(getattr(item, "status", "") or "").casefold(),
+            )
+            for item in literature
+        )
         values = {
             "anime_total": len(animes),
             "anime_watching": statuses["watching"],
@@ -1054,6 +1147,15 @@ class MainWindow(QMainWindow):
             "manga_total": counts[MEDIA_MANGA],
             "manhwa_total": counts[MEDIA_MANHWA],
             "manhua_total": counts[MEDIA_MANHUA],
+            "manga_reading": lit_statuses[(MEDIA_MANGA, "watching")],
+            "manga_completed": lit_statuses[(MEDIA_MANGA, "completed")],
+            "manga_planned": lit_statuses[(MEDIA_MANGA, "plan_to_watch")],
+            "manhwa_reading": lit_statuses[(MEDIA_MANHWA, "watching")],
+            "manhwa_completed": lit_statuses[(MEDIA_MANHWA, "completed")],
+            "manhwa_planned": lit_statuses[(MEDIA_MANHWA, "plan_to_watch")],
+            "manhua_reading": lit_statuses[(MEDIA_MANHUA, "watching")],
+            "manhua_completed": lit_statuses[(MEDIA_MANHUA, "completed")],
+            "manhua_planned": lit_statuses[(MEDIA_MANHUA, "plan_to_watch")],
         }
         if getattr(self, "_topbar", None) is not None:
             self._topbar.set_summary(values)
@@ -1131,11 +1233,29 @@ class MainWindow(QMainWindow):
         message.exec()
 
     def _on_details(self, item) -> None:
+        from animevault.ui.franchise_card import (
+            FranchiseCard,
+            FranchiseSeasonsDialog,
+        )
+
+        if isinstance(item, FranchiseCard):
+            dialog = FranchiseSeasonsDialog(item.member_records, self)
+            self._apply_native_localization(dialog)
+            dialog.delete_requested.connect(
+                lambda: self._delete_franchise_members(item.member_records)
+            )
+            dialog.exec()
+            return
         dialog = DetailsDialog(item, self)
         self._apply_native_localization(dialog)
         dialog.exec()
 
     def _on_edit(self, item) -> None:
+        from animevault.ui.franchise_card import FranchiseCard
+
+        if isinstance(item, FranchiseCard):
+            self._on_details(item)
+            return
         previous_tier = normalize_tier(getattr(item, "tier", None))
         dialog = AddMediaDialog(self._category, self, existing=item)
         self._apply_native_localization(dialog)
@@ -1189,6 +1309,11 @@ class MainWindow(QMainWindow):
     # ── Delete ─────────────────────────────────────────────────────
 
     def _on_delete_one(self, item) -> None:
+        from animevault.ui.franchise_card import FranchiseCard
+
+        if isinstance(item, FranchiseCard):
+            self._delete_franchise_members(item.member_records)
+            return
         name = item.title
         confirm = self._settings.value("library/confirm_delete", True, type=bool)
         if confirm:
@@ -1204,11 +1329,47 @@ class MainWindow(QMainWindow):
         item.delete()
         self.library_changed.emit()
 
+    def _delete_franchise_members(self, members) -> None:
+        members = list(members or [])
+        if not members:
+            return
+        names = "\n".join(f"• {getattr(m, 'title', 'Untitled')}" for m in members[:20])
+        if len(members) > 20:
+            names += f"\n… and {len(members) - 20} more"
+        confirm = self._settings.value("library/confirm_delete", True, type=bool)
+        if confirm:
+            reply = QMessageBox.question(
+                self,
+                "Delete franchise seasons",
+                f"Delete all {len(members)} seasons in this franchise?\n\n{names}\n\n"
+                "This removes each season row from your library.",
+                QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Yes,
+                QMessageBox.StandardButton.Cancel,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+        for member in members:
+            member.delete()
+        self.library_changed.emit()
+
     def _on_delete_selected(self) -> None:
-        selected = self._web_selected if self._web_view is not None else [c for c in self._grid.cards if c.is_selected()]
+        from animevault.ui.franchise_card import FranchiseCard
+
+        selected = (
+            self._web_selected
+            if self._web_view is not None
+            else [c for c in self._grid.cards if c.is_selected()]
+        )
         if not selected:
             return
-        selected_items = [item if self._web_view is not None else item.item for item in selected]
+        selected_items = []
+        for item in selected:
+            if isinstance(item, FranchiseCard):
+                selected_items.extend(item.member_records)
+            else:
+                selected_items.append(
+                    item if self._web_view is not None else item.item
+                )
         names = "\n".join(f"• {item.title}" for item in selected_items[:10])
         if len(selected_items) > 10:
             names += f"\n… and {len(selected_items) - 10} more"
@@ -1217,7 +1378,7 @@ class MainWindow(QMainWindow):
             reply = QMessageBox.question(
                 self,
                 "Delete",
-                f"Delete {len(selected)} item(s)?\n\n{names}\n\n"
+                f"Delete {len(selected_items)} item(s)?\n\n{names}\n\n"
                 "This will remove them from your library.",
                 QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Yes,
                 QMessageBox.StandardButton.Cancel,
@@ -1562,7 +1723,6 @@ class MainWindow(QMainWindow):
         from animevault.ui.theme import liquid_glass, set_reduce_effects
 
         set_reduce_effects(reduced)
-        self._background.set_effects_reduced(reduced)
         for scroll_area in self.findChildren(ScrollRevealArea):
             scroll_area.set_effects_reduced(reduced)
         for card in self.findChildren(MediaCard):
@@ -1928,9 +2088,8 @@ class MainWindow(QMainWindow):
         # glass widgets recolour immediately without a restart.
         if self._header is not None:
             self._header.set_theme(colors, theme_id)
-        # Update native widgets (background, scroll areas, cards) so the
-        # reduced-effects preference is honoured across the desktop UI.
-        self._background.set_effects_reduced(reduce)
+        # Update native widgets (scroll areas, cards) so the reduced-effects
+        # preference is honoured across the desktop UI.
         for scroll in self.findChildren(QScrollArea):
             from animevault.ui.scroll_animation import ScrollRevealArea
             if isinstance(scroll, ScrollRevealArea):
@@ -1949,40 +2108,41 @@ class MainWindow(QMainWindow):
         self._experience_id = experience_id
         self._apply_experience_visibility()
 
-    def _sync_classic_topbar_toggle_label(self) -> None:
-        btn = getattr(self, "_classic_topbar_toggle", None)
-        if btn is None:
-            return
-        hidden = bool(getattr(self, "_classic_topbar_hidden", False))
-        btn.setChecked(hidden)
-        btn.setText("Show Topbar ▾" if hidden else "Hide Topbar ▴")
-
-    def _toggle_classic_topbar(self) -> None:
-        self._classic_topbar_hidden = not bool(getattr(self, "_classic_topbar_hidden", False))
-        self._settings.setValue("ui/classic_topbar_hidden", self._classic_topbar_hidden)
-        self._settings.sync()
-        self._sync_classic_topbar_toggle_label()
-        self._apply_experience_visibility()
+    def _apply_library_view(self, mode: str, *, persist: bool = False, apply_web: bool = True) -> None:
+        """Apply a library view to the native grid, topbar, and web surface."""
+        mode = mode if mode in {"Grid", "List", "Compact"} else "Grid"
+        preferences = getattr(self, "_library_preferences", None)
+        if preferences is not None:
+            preferences["view"] = mode
+        if persist:
+            self._settings.setValue("library/view", mode)
+            self._settings.sync()
+        if apply_web:
+            web_view = getattr(self, "_web_view", None)
+            surface = getattr(self, "_library_surface", None)
+            if web_view is not None and surface is not None and surface.currentWidget() is web_view:
+                self._apply_settings_to_library_web()
+        grid = getattr(self, "_grid", None)
+        if grid is not None and hasattr(grid, "set_view_mode"):
+            grid.set_view_mode(mode)
+        topbar = getattr(self, "_topbar", None)
+        if topbar is not None and hasattr(topbar, "set_view_mode"):
+            topbar.set_view_mode(mode, emit=False)
 
     def _apply_experience_visibility(self) -> None:
-        """Hide classic native chrome in Gacha mode or when toggled hidden in Classic mode."""
+        """Hide classic native chrome only in Gacha mode."""
         gacha_active = (
             getattr(self, "_experience_id", "classic") == "gacha-vault"
             and getattr(self, "_web_view", None) is not None
         )
-        classic_hidden = bool(getattr(self, "_classic_topbar_hidden", False))
-        toggle_bar = getattr(self, "_classic_topbar_toggle_bar", None)
-        if toggle_bar is not None:
-            toggle_bar.setVisible(not gacha_active)
         selection_bar = getattr(self, "_native_selection_toolbar", None)
         for widget in getattr(self, "_experience_chrome_widgets", ()):
-            if gacha_active or classic_hidden:
+            if gacha_active:
                 widget.setVisible(False)
             elif widget is selection_bar:
                 widget.setVisible(bool(getattr(self, "_selection_mode", False)))
             else:
                 widget.setVisible(True)
-
 
     def set_library_defaults(
         self,
@@ -2004,6 +2164,7 @@ class MainWindow(QMainWindow):
             "confirmDelete": bool(confirm_delete),
             "autoComplete": bool(auto_complete),
         }
+        self._apply_library_view(view, persist=False, apply_web=False)
         self._apply_settings_to_library_web()
 
     def _apply_settings_to_library_web(self, *_args) -> None:
@@ -2113,6 +2274,10 @@ class MainWindow(QMainWindow):
                 translate_property(widget, "_av_i18n_window_title", widget.windowTitle, widget.setWindowTitle)
             translate_property(widget, "_av_i18n_tooltip", widget.toolTip, widget.setToolTip)
             if isinstance(widget, QComboBox):
+                # Filter vocabularies are owned by the top bar and must not be
+                # overwritten by the static localization catalog.
+                if widget.objectName() == "BubbleCombo":
+                    continue
                 original_items = widget.property("_av_i18n_items")
                 if original_items is None:
                     original_items = [widget.itemText(index) for index in range(widget.count())]

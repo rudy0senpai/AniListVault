@@ -43,7 +43,38 @@ class TestUIFlow:
         assert not hasattr(window, "_overview")
         assert not hasattr(window, "_overview_toggle")
         assert set(window._nav_buttons) == {"anime", "manga", "manhwa", "manhua"}
-        assert len(window._summary_kpis) == 7
+        assert len(window._summary_kpis) == 4
+        assert [pill.caption_label.text() for pill in window._summary_kpis.values()] == [
+            "Anime",
+            "Watching",
+            "Complete",
+            "Plan to watch",
+        ]
+        expected = {
+            "manga": ["Manga", "Reading", "Complete", "Plan to read"],
+            "manhwa": ["Manhwa", "Reading", "Complete", "Plan to read"],
+            "manhua": ["Manhua", "Reading", "Complete", "Plan to read"],
+        }
+        for category, labels in expected.items():
+            window._topbar.set_category(category)
+            assert len(window._summary_kpis) == 4
+            assert [pill.caption_label.text() for pill in window._summary_kpis.values()] == labels
+
+        from types import SimpleNamespace
+
+        window._topbar.set_category("manga")
+        window._update_header_summary(
+            [SimpleNamespace(status="watching"), SimpleNamespace(status="completed")],
+            [
+                SimpleNamespace(category="manga", status="watching"),
+                SimpleNamespace(category="manga", status="completed"),
+                SimpleNamespace(category="manga", status="plan_to_watch"),
+            ],
+        )
+        assert window._summary_kpis["manga_total"].value_label.text() == "3"
+        assert window._summary_kpis["manga_reading"].value_label.text() == "1"
+        assert window._summary_kpis["manga_completed"].value_label.text() == "1"
+        assert window._summary_kpis["manga_planned"].value_label.text() == "1"
         summary = window.findChild(QScrollArea, "headerSummaryScroll")
         assert summary is not None
         assert summary.widget() is not None
@@ -99,6 +130,131 @@ class TestUIFlow:
         assert primary.property("bubbleVariant") == "primary"
         assert "Recommendations" in primary.text()
         window.close()
+
+    def test_classic_topbar_type_options_follow_category_and_survive_refresh(
+        self, migrated_database, tmp_path
+    ):
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QToolButton
+        from animevault.ui.main_window import MainWindow
+
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path))
+        QSettings("AnimeVault", "AnimeVault").clear()
+        window = MainWindow()
+        window.resize(1600, 900)
+        window._experience_id = "classic"
+        window._apply_experience_visibility()
+        window.show()
+        self.app.processEvents()
+
+        topbar = window._topbar
+        assert [topbar.format_combo.itemText(i) for i in range(topbar.format_combo.count())] == [
+            "All",
+            "TV",
+            "OVA",
+            "ONA",
+            "Movie",
+            "Special",
+            "Music",
+        ]
+        tools = next(
+            button
+            for button in topbar.findChildren(QToolButton)
+            if button.text().startswith("Tools")
+        )
+        assert [action.text() for action in tools.menu().actions() if action.text()] == [
+            "Import library from csv",
+            "Import library from sql",
+            "Import library from xlsx",
+            "Export Library to csv",
+            "Export Library to sql",
+            "Export Library to xlsx",
+            "Fetch missing data",
+            "Dashboard",
+        ]
+
+        window._on_category_changed("manga")
+        for _ in range(3):
+            self.app.processEvents()
+        assert [topbar.format_combo.itemText(i) for i in range(topbar.format_combo.count())] == [
+            "All",
+            "Manga",
+            "Novel",
+            "One Shot",
+        ]
+        assert topbar.format_combo.itemData(1) == "MANGA"
+
+        window.refresh()
+        self.app.processEvents()
+        assert [topbar.format_combo.itemText(i) for i in range(topbar.format_combo.count())] == [
+            "All",
+            "Manga",
+            "Novel",
+            "One Shot",
+        ]
+
+        window._on_category_changed("anime")
+        for _ in range(3):
+            self.app.processEvents()
+        anime_labels = [topbar.format_combo.itemText(i) for i in range(topbar.format_combo.count())]
+        assert "Movie" in anime_labels
+        assert "Music" in anime_labels
+        assert topbar.format_combo.itemData(4) == "MOVIE"
+
+        window.close()
+        QSettings("AnimeVault", "AnimeVault").clear()
+
+    def test_classic_topbar_has_no_hide_toggle_and_view_setting_syncs(
+        self, migrated_database, tmp_path
+    ):
+        from PySide6.QtCore import QSettings
+        from animevault.ui.main_window import MainWindow
+
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(tmp_path))
+        QSettings("AnimeVault", "AnimeVault").clear()
+        window = MainWindow()
+        window.resize(1600, 900)
+        window._experience_id = "classic"
+        window._apply_experience_visibility()
+        window.show()
+        self.app.processEvents()
+
+        assert not hasattr(window, "_classic_topbar_toggle_bar")
+        assert not hasattr(window, "_classic_topbar_hidden")
+        assert window._topbar.height() < 260
+
+        window._topbar.set_view_mode("List")
+        self.app.processEvents()
+        assert window._settings.value("library/view") == "List"
+        assert window._grid._view_mode == "List"
+        assert window._topbar._current_view == "List"
+
+        window.set_library_defaults(
+            view="Compact",
+            show_progress=True,
+            confirm_delete=True,
+            auto_complete=False,
+        )
+        self.app.processEvents()
+        assert window._settings.value("library/view") == "Compact"
+        assert window._grid._view_mode == "Compact"
+        assert window._topbar._current_view == "Compact"
+
+        window.resize(2385, 900)
+        for _ in range(5):
+            self.app.processEvents()
+        assert window._topbar._primary_wide is True
+        assert window._topbar.height() < 220
+        actions = window._topbar._actions_row.geometry()
+        summary = window._topbar._summary_group.geometry()
+        assert actions.right() < summary.left()
+        assert summary.left() - actions.right() >= 16
+        assert summary.right() <= window._topbar.width()
+
+        window.close()
+        QSettings("AnimeVault", "AnimeVault").clear()
 
     def test_recommendations_open_in_one_independent_reusable_window(self, migrated_database, tmp_path, monkeypatch):
         from PySide6.QtCore import QSettings, Qt, Signal
